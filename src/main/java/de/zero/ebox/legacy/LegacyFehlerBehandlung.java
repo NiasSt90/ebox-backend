@@ -26,6 +26,12 @@ class LegacyFehlerBehandlung {
 		return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
 	}
 
+	/** Anonymer Schreibzugriff (behoben, Drupal schrieb unter uid 0): 403 mit leerem Body. */
+	@ExceptionHandler(AnonymVerbotenException.class)
+	ResponseEntity<Void> anonym(AnonymVerbotenException e) {
+		return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	}
+
 	/** tokenauth: {@code drupal_access_denied()} – 403 mit HTML-Seite. */
 	@ExceptionHandler(UngueltigerTokenException.class)
 	ResponseEntity<String> ungueltigerToken(UngueltigerTokenException e) {

@@ -28,9 +28,15 @@ public class DrupalVariablen {
 	/** {@code (int) variable_get(name)}: führende Zahl eines serialisierten Strings oder Ints, sonst 0. */
 	@Transactional(readOnly = true)
 	public int ganzzahl(String name) {
+		return ganzzahl(name, 0);
+	}
+
+	/** Wie {@link #ganzzahl(String)}, mit Vorgabe, wenn die Variable fehlt ({@code variable_get(name, standard)}). */
+	@Transactional(readOnly = true)
+	public int ganzzahl(String name, int standard) {
 		String serialisiert = dsl.resultQuery("SELECT value FROM variable WHERE name = ?", name).fetchOne(0, String.class);
 		if (serialisiert == null) {
-			return 0;
+			return standard;
 		}
 		Matcher zahl = SERIALISIERTE_ZAHL.matcher(serialisiert);
 		return zahl.find() ? Integer.parseInt(zahl.group(1)) : 0;
