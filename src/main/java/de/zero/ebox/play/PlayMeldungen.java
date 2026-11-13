@@ -1,6 +1,9 @@
 package de.zero.ebox.play;
 
+import java.util.List;
+
 import org.jooq.DSLContext;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +26,26 @@ public class PlayMeldungen {
 
 	public PlayMeldungen(DSLContext dsl) {
 		this.dsl = dsl;
+	}
+
+	/**
+	 * Gezählte Plays ab {@code seit} (Drupals Block „playing at the moment“: {@code LISTENING_SHOW_MINUTES} = 120),
+	 * neueste zuerst; Plays ohne gültigen Nutzer behalten uid 0.
+	 */
+	@Transactional(readOnly = true)
+	public List<LaufenderPlay> seit(long seit) {
+		return dsl.resultQuery("""
+				SELECT l.nid, l.uid, u.name, l.useragent, l.timestamp
+				  FROM mischungxl_listening l
+				  LEFT JOIN users u ON u.uid = l.uid
+				 WHERE l.timestamp > ?
+				 ORDER BY l.timestamp DESC, l.id DESC
+				""", seit).fetch(r -> new LaufenderPlay(r.get(0, Integer.class), r.get(1, Integer.class), r.get(2, String.class),
+				r.get(3, String.class), r.get(4, Long.class)));
+	}
+
+	/** Ein gezählter Play: wer ({@code name} leer für anonym) mit welchem Client wann welches Set. */
+	public record LaufenderPlay(int nid, int uid, @Nullable String name, @Nullable String client, long zeitstempel) {
 	}
 
 	/**

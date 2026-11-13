@@ -75,6 +75,14 @@ Filter (`de.zero.ebox.filter`): `SetFilter` folgt Drupals `listsets_search_creat
 
 Jeder Endpunkt wird mit dem Differential-Test im Infra-Repo gegen Drupal abgeglichen (`difftest/run.sh --nur <endpunkt>`, ebox-backend lokal auf Port 8081).
 
+== Neue Dienste (Legacy-Stil)
+
+Neue Endpunkte für Frontend und Android liegen vorerst unter `/js-api/mischungxl/…` (gleiche Anmeldung, Token, CORS); eine eigene API-Version kommt erst nach der Ablösung.
+
+* `GET js-api/mischungxl/playing` – „playing at the moment“: `[{timestamp, uid, name, caller, set}]` der gezählten Plays der letzten 120 min, neueste zuerst (`set` ist ein `Mxlnode`). Recht `access mischungxl`, sonst 403.
+* „Last good voted“ ist kein eigener Endpunkt: `GET js-api/mischungxl?votings=12&perpage=10` (Set-Liste nach erstem guten Vote; Zeitpunkt, Nutzer und Vote in `votes.firstgoodvote`).
+* Votes aller Nutzer stehen in `votes.all` jedes Sets.
+
 == Downloads (`de.zero.ebox.media`)
 
 `GET /mischungxl/download` (`legacy.DownloadController`) verhält sich wie Drupals `call_download`, leitet aber auf eine signierte, 24 h gültige URL `/media/<signatur>/<ablauf><filepathrelative>/<downloadfilename>` um. nginx prüft sie per `secure_link` und liefert direkt aus dem Storage (`deploy/edge/nginx/snippets/media.conf` im Infra-Repo). Die Signatur (`SignierteUrl`) ist `base64url(md5(ablauf + filepathrelative + "/" + downloadfilename + " " + secret))` über die dekodierten Pfadteile.
