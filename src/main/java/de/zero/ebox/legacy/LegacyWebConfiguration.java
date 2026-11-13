@@ -94,7 +94,8 @@ class LegacyWebConfiguration implements WebMvcConfigurer {
 			}
 		};
 		FilterRegistrationBean<OncePerRequestFilter> registrierung = new FilterRegistrationBean<>(filter);
-		registrierung.addUrlPatterns(PFAD_PRAEFIX + "*");
+		// Apache setzt die Header für alle Antworten, also auch für den Download (E2)
+		registrierung.addUrlPatterns(PFAD_PRAEFIX + "*", "/mischungxl/download");
 		return registrierung;
 	}
 }

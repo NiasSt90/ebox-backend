@@ -40,6 +40,7 @@ Voraussetzungen: JDK 25, Docker (für die Tests).
 | `EBOX_DB_USER` | DB-Nutzer (Standard: `mt`)
 | `EBOX_DB_PASSWORD` | DB-Passwort – nur über die Umgebung, nie im Repo
 | `EBOX_DRUPAL_BASE_URL` | `$base_url` von Drupal (= `WEB_URL` im Compose-Projekt), z. B. `https://www.dj-junkies.de`; daraus folgt der Name des Session-Cookies (Standard: `http://localhost:8080`)
+| `EBOX_MEDIA_SECRET` | Secret für signierte Download-URLs (`/media/…`), gleich `MEDIA_SECRET_<ENV>` der edge-`.env`; lokal `dev-media-secret`. Leer: `/mischungxl/download` antwortet mit 500
 | `EBOX_JOBS_SCORE_ENABLED` | Block C (stündlicher Score-Neuaufbau) einschalten (Standard: `false`); nur zusammen mit `MXL_JOBS_DISABLED=C` in Drupal
 | `EBOX_JOBS_SCORE_CRON` | Zeitplan des Score-Jobs als Spring-Cron (Standard: `0 0 * * * *`, stündlich)
 |===
@@ -73,6 +74,10 @@ Endpunkte unter `/js-api/…` verhalten sich wie Drupals Services-Server (Vertra
 Filter (`de.zero.ebox.filter`): `SetFilter` folgt Drupals `listsets_search_create_query` Baustein für Baustein und nutzt dieselben Views und Funktionen des Drupal-Schemas (`view_mischungxl_nodes`, `view_mischungxl_djrating`, `view_mischungxl_nodes_to_delete`, `mxl_get_tree_terms`), alle Werte als Bind-Parameter. Wo Drupal aus roh verketteten Parametern ungültiges SQL baut, liefert ebox-backend wie Drupal eine leere Liste (`FilterParameterLeser`, `FilterController`). Bewusst behoben: unbekannte djids heben den Artist-Filter nicht auf, `before` wirkt in `filtercheck` auch ohne `entriesperartist`.
 
 Jeder Endpunkt wird mit dem Differential-Test im Infra-Repo gegen Drupal abgeglichen (`difftest/run.sh --nur <endpunkt>`, ebox-backend lokal auf Port 8081).
+
+== Downloads (`de.zero.ebox.media`)
+
+`GET /mischungxl/download` (`legacy.DownloadController`) verhält sich wie Drupals `call_download`, leitet aber auf eine signierte, 24 h gültige URL `/media/<signatur>/<ablauf><filepathrelative>/<downloadfilename>` um. nginx prüft sie per `secure_link` und liefert direkt aus dem Storage (`deploy/edge/nginx/snippets/media.conf` im Infra-Repo). Die Signatur (`SignierteUrl`) ist `base64url(md5(ablauf + filepathrelative + "/" + downloadfilename + " " + secret))` über die dekodierten Pfadteile.
 
 == Score (`de.zero.ebox.score`)
 

@@ -28,6 +28,9 @@ ebox:
     # $base_url von Drupal (WEB_URL im Compose-Projekt); daraus folgt der Name des Session-Cookies.
     # live https://www.dj-junkies.de, test https://test.dj-junkies.de, lokal http://localhost:8080
     base-url: ${EBOX_DRUPAL_BASE_URL:http://localhost:8080}
+  media:
+    # Secret für signierte Download-URLs (/media/…), = MEDIA_SECRET_<ENV> der edge-.env; lokal dev-media-secret
+    secret: ${EBOX_MEDIA_SECRET:}
   jobs:
     score:
       # Block C (Score-Neuaufbau). Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=C abgibt.
