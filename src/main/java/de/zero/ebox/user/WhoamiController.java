@@ -1,6 +1,7 @@
 package de.zero.ebox.user;
 
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,9 +20,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class WhoamiController {
 
+	/** Eigene Antwortform, damit Hilfsmethoden von {@link AktuellerNutzer} (z. B. {@code istAnonym()}) nicht als JSON-Felder erscheinen. */
+	record Antwort(int uid, String name, Set<Rolle> rollen, Anmeldeweg anmeldeweg) {
+	}
+
 	@GetMapping("/ebox/internal/whoami")
-	AktuellerNutzer whoami(AktuellerNutzer nutzer) {
-		return nutzer;
+	Antwort whoami(AktuellerNutzer nutzer) {
+		return new Antwort(nutzer.uid(), nutzer.name(), nutzer.rollen(), nutzer.anmeldeweg());
 	}
 
 	/** Wie Drupal: ungültiger Token → 403 (Antwortform der Legacy-API folgt in späteren Tickets). */

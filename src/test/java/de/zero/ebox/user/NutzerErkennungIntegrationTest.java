@@ -140,6 +140,12 @@ class NutzerErkennungIntegrationTest {
 	}
 
 	@Test
+	void antwortEnthaeltNurDieVorgesehenenFelder() {
+		String json = client.get().uri("/ebox/internal/whoami").retrieve().body(String.class);
+		assertThat(json).isEqualTo("{\"uid\":0,\"name\":\"\",\"rollen\":[],\"anmeldeweg\":\"ANONYM\"}");
+	}
+
+	@Test
 	void tokenErscheintNichtImLog(CapturedOutput output) {
 		whoami("devtokennutzer", null);
 		get("/ebox/internal/whoami?token=falschertoken42", null);
