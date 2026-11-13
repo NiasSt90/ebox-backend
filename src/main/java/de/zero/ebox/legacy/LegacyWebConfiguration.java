@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,6 +23,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import de.zero.ebox.user.AktuellerNutzer;
 import de.zero.ebox.user.AktuellerNutzerErmittlung;
 
 /**
@@ -35,20 +37,30 @@ class LegacyWebConfiguration implements WebMvcConfigurer {
 
 	private final AktuellerNutzerErmittlung nutzerErmittlung;
 
-	LegacyWebConfiguration(AktuellerNutzerErmittlung nutzerErmittlung) {
+	/** Anonyme Aufrufe der Legacy-API erlaubt (Drupal-Verhalten); aus, sobald die Logs keine mehr zeigen. */
+	private final boolean anonymLesen;
+
+	LegacyWebConfiguration(AktuellerNutzerErmittlung nutzerErmittlung,
+			@Value("${ebox.legacy.anonym-lesen:true}") boolean anonymLesen) {
 		this.nutzerErmittlung = nutzerErmittlung;
+		this.anonymLesen = anonymLesen;
 	}
 
 	/**
 	 * tokenauth prüft in {@code hook_init} jeden Aufruf unter {@code js-api/*}: ein ungültiger Token
-	 * bricht mit 403 ab, auch wenn der Endpunkt den Nutzer nicht braucht.
+	 * bricht mit 403 ab, auch wenn der Endpunkt den Nutzer nicht braucht. Mit
+	 * {@code ebox.legacy.anonym-lesen=false} bricht auch ein anonymer Aufruf mit 403 ab.
 	 */
 	@Override
 	public void addInterceptors(InterceptorRegistry registry) {
 		registry.addInterceptor(new HandlerInterceptor() {
 			@Override
 			public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-				nutzerErmittlung.ermittle(request);
+				AktuellerNutzer nutzer = nutzerErmittlung.ermittle(request);
+				if (!anonymLesen && nutzer.istAnonym()) {
+					// Auth-Strategie, Zugriff verschärfen: anonym nur noch, solange der Schalter es erlaubt
+					throw new AnonymVerbotenException();
+				}
 				return true;
 			}
 		}).addPathPatterns(PFAD_PRAEFIX + "**");
