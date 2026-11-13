@@ -16,6 +16,25 @@ spring:
     default-schema: ebox
     create-schemas: true
 
+server:
+  tomcat:
+    accesslog:
+      # Spring-Boot-Standard, hier ausdrücklich: Das Access-Log enthielte die Query mit ?token=.
+      # Zugriffe protokolliert nginx (mit maskiertem Token).
+      enabled: false
+
+ebox:
+  drupal:
+    # $base_url von Drupal (WEB_URL im Compose-Projekt); daraus folgt der Name des Session-Cookies.
+    # live https://www.dj-junkies.de, test https://test.dj-junkies.de, lokal http://localhost:8080
+    base-url: ${EBOX_DRUPAL_BASE_URL:http://localhost:8080}
+
+logging:
+  level:
+    # Der jOOQ-LoggerListener schreibt auf DEBUG SQL mit Bind-Werten und Ergebniszeilen (Tokens!).
+    # Bleibt auch bei globalem DEBUG aus; Masken im Log greifen zusätzlich (logback-spring.xml).
+    org.jooq.tools.LoggerListener: info
+
 management:
   endpoints:
     web:

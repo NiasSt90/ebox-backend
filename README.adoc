@@ -39,9 +39,23 @@ Voraussetzungen: JDK 25, Docker (für die Tests).
 | `EBOX_DB_URL` | JDBC-URL der gemeinsamen Datenbank (Standard: `jdbc:postgresql://localhost:5432/www_dj_junkies_de`)
 | `EBOX_DB_USER` | DB-Nutzer (Standard: `mt`)
 | `EBOX_DB_PASSWORD` | DB-Passwort – nur über die Umgebung, nie im Repo
+| `EBOX_DRUPAL_BASE_URL` | `$base_url` von Drupal (= `WEB_URL` im Compose-Projekt), z. B. `https://www.dj-junkies.de`; daraus folgt der Name des Session-Cookies (Standard: `http://localhost:8080`)
 |===
 
 Health: `GET /actuator/health` (inkl. `/liveness` und `/readiness`).
+
+== Nutzer erkennen (Auth-Etappe 1)
+
+ebox-backend erkennt den Aufrufer nur lesend aus der gemeinsamen DB, wie Drupal 6 (`de.zero.ebox.user`):
+
+. Drupal-Session-Cookie `SESS` + md5(`$base_url` ohne Schema) → Zeile in `sessions`, Nutzer mit `uid > 0` und `status = 1`
+. sonst `?token=` → `tokenauth_tokens`, Nutzer mit `status != 0` und Recht `access tokenauth`; ungültig → `UngueltigerTokenException` (Drupal: 403)
+. sonst anonym
+
+Controller erhalten den Nutzer als Parameter `AktuellerNutzer`. Rollen: `mischungxl` → Nutzer, `m-admin`/`admin` → Admin (und Nutzer); Uploader gibt es in Drupal nicht.
+Tokens werden nicht geloggt: kein Tomcat-Access-Log, `logback-spring.xml` maskiert `token=…` und SQL-Bind-Werte.
+
+`GET /ebox/internal/whoami` ist ein interner Diagnose-Endpunkt (nicht Teil der Legacy-API, nginx leitet ihn nicht weiter); er wird später entfernt bzw. abgesichert.
 
 == Legacy-Schema und jOOQ-Code aktualisieren
 

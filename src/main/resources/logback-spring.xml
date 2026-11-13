@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+	Spring-Boot-Standard (nur Konsole), aber die Meldung (%m/%msg/%message) läuft durch
+	TokenMaskierenderMessageConverter: Legacy-Tokens erscheinen nie im Klartext im Log
+	(Auth-Strategie, T5). Eigene Regeln müssen vor den Includes stehen.
+-->
+<configuration>
+	<conversionRule conversionWord="m" class="de.zero.ebox.logging.TokenMaskierenderMessageConverter"/>
+	<conversionRule conversionWord="msg" class="de.zero.ebox.logging.TokenMaskierenderMessageConverter"/>
+	<conversionRule conversionWord="message" class="de.zero.ebox.logging.TokenMaskierenderMessageConverter"/>
+
+	<include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+	<include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+	<root level="INFO">
+		<appender-ref ref="CONSOLE"/>
+	</root>
+</configuration>
