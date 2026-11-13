@@ -1,0 +1,62 @@
+package de.zero.ebox.legacy;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.jspecify.annotations.Nullable;
+
+/** Typumwandlungen mit PHP-Semantik, wie Drupal sie auf Request-Parameter anwendet. */
+final class Php {
+
+	/** Führender numerischer Anteil, wie PHP ihn bei {@code (int)}/Arithmetik auf Strings liest. */
+	private static final Pattern NUMERISCHER_ANFANG = Pattern.compile("^[ \\t\\n\\r\\v\\f]*([+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?)");
+
+	private Php() {
+	}
+
+	/**
+	 * {@code (int)$wert}: führender numerischer Anteil, abgeschnitten; sonst 0.
+	 * Beispiele: {@code "1731400000.123"} → 1731400000, {@code "12abc"} → 12, {@code "abc"} → 0.
+	 */
+	static long alsInt(@Nullable String wert) {
+		Double zahl = numerischerAnfang(wert);
+		if (zahl == null || zahl.isNaN()) {
+			return 0;
+		}
+		if (zahl >= Long.MAX_VALUE) {
+			return Long.MAX_VALUE;
+		}
+		if (zahl <= Long.MIN_VALUE) {
+			return Long.MIN_VALUE;
+		}
+		return zahl.longValue();
+	}
+
+	/**
+	 * Wert, mit dem PHP 8 rechnet ({@code "12abc"} → 12 mit Warnung); {@code null}, wenn der String
+	 * nicht mit einer Zahl beginnt – PHP 8 wirft dann einen {@code TypeError}.
+	 */
+	static @Nullable Double numerischerAnfang(@Nullable String wert) {
+		if (wert == null) {
+			return null;
+		}
+		Matcher m = NUMERISCHER_ANFANG.matcher(wert);
+		return m.find() ? Double.valueOf(m.group(1)) : null;
+	}
+
+	/**
+	 * {@code filter_var($wert, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)}:
+	 * {@code true/1/on/yes} → true, {@code false/0/off/no/""} → false, sonst {@code null}.
+	 */
+	static @Nullable Boolean alsBool(@Nullable String wert) {
+		if (wert == null) {
+			return null;
+		}
+		return switch (wert.strip().toLowerCase(Locale.ROOT)) {
+			case "1", "true", "on", "yes" -> Boolean.TRUE;
+			case "0", "false", "off", "no", "" -> Boolean.FALSE;
+			default -> null;
+		};
+	}
+}

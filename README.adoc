@@ -17,7 +17,7 @@ Planung, Entscheidungen und Fachsprache liegen im Infra-Repo `electrobox-infra` 
 [cols="1,3"]
 |===
 | `de.zero.ebox.<fachbereich>` | Fachlogik pro Fachbereich: `set`, `artist`, `vote`, `bookmark`, `filter`, `comment`, `score`, `user`
-| `de.zero.ebox.legacy` | Adapter-Schicht der Legacy-API. Alle Eigenheiten des mischungxl-Vertrags (Zahlen als Strings, `[true]`, fehlende Keys, Parameter nur im Query-String) liegen ausschließlich hier.
+| `de.zero.ebox.legacy` | Adapter-Schicht der Legacy-API. Alle Eigenheiten des mischungxl-Vertrags (`[true]`, fehlende Keys, Parameter nur im Query-String, Fehlercodes) liegen ausschließlich hier.
 | `de.zero.ebox.db.legacy` (`src/main/jooq`) | Generierter jOOQ-Code für das Drupal-Schema – eingecheckt, nicht von Hand ändern
 | `src/main/resources/db/legacy-schema.sql` | Schema-Dump von mischungxl (ohne Daten); Quelle für Codegen und Testdatenbank
 | `src/main/resources/db/migration` | Flyway-Migrationen für das Schema `ebox`
@@ -56,6 +56,19 @@ Controller erhalten den Nutzer als Parameter `AktuellerNutzer`. Rollen: `mischun
 Tokens werden nicht geloggt: kein Tomcat-Access-Log, `logback-spring.xml` maskiert `token=…` und SQL-Bind-Werte.
 
 `GET /ebox/internal/whoami` ist ein interner Diagnose-Endpunkt (nicht Teil der Legacy-API, nginx leitet ihn nicht weiter); er wird später entfernt bzw. abgesichert.
+
+== Legacy-API (`de.zero.ebox.legacy`)
+
+Endpunkte unter `/js-api/…` verhalten sich wie Drupals Services-Server (Vertrag der Legacy-API im Infra-Repo, Branch `research/legacy-api-vertrag`, Abschnitt 2):
+
+* Pfade jeweils mit und ohne `.json`-Suffix; Antwort immer JSON (kein XML/YAML)
+* Skalare Parameter nur aus dem Query-String, auch bei POST: Controller bekommen `LegacyParameter` (PHP-Semantik für `a[]=`, `(int)`, `FILTER_VALIDATE_BOOLEAN`)
+* Pflichtargument fehlt → 401 leer (`FehlendesArgumentException`); Exception → 500 leer; ungültiger Token → 403 (für jeden Pfad unter `/js-api/`, wie tokenauth)
+* CORS wie der Apache von mischungxl: feste Header, `OPTIONS` → 200
+* Seitenweise Ergebnisse wie `pager_query` (`DrupalPager`: zu große Seite → letzte Seite)
+* Zahlen kommen als JSON-Zahlen; Zahl vs. String vergleicht der Differential-Test nicht (Messlatte)
+
+Jeder Endpunkt wird mit dem Differential-Test im Infra-Repo gegen Drupal abgeglichen (`difftest/run.sh --nur <endpunkt>`, ebox-backend lokal auf Port 8081).
 
 == Legacy-Schema und jOOQ-Code aktualisieren
 

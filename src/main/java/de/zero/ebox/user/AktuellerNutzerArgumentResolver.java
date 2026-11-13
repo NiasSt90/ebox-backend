@@ -1,6 +1,5 @@
 package de.zero.ebox.user;
 
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.jspecify.annotations.Nullable;
@@ -24,15 +23,10 @@ import org.springframework.web.method.support.ModelAndViewContainer;
  */
 class AktuellerNutzerArgumentResolver implements HandlerMethodArgumentResolver {
 
-	private static final String CACHE_ATTRIBUT = AktuellerNutzer.class.getName();
+	private final AktuellerNutzerErmittlung ermittlung;
 
-	private final NutzerErkennung nutzerErkennung;
-
-	private final String sessionCookieName;
-
-	AktuellerNutzerArgumentResolver(NutzerErkennung nutzerErkennung, String sessionCookieName) {
-		this.nutzerErkennung = nutzerErkennung;
-		this.sessionCookieName = sessionCookieName;
+	AktuellerNutzerArgumentResolver(AktuellerNutzerErmittlung ermittlung) {
+		this.ermittlung = ermittlung;
 	}
 
 	@Override
@@ -43,34 +37,6 @@ class AktuellerNutzerArgumentResolver implements HandlerMethodArgumentResolver {
 	@Override
 	public AktuellerNutzer resolveArgument(MethodParameter parameter, @Nullable ModelAndViewContainer mavContainer,
 			NativeWebRequest webRequest, @Nullable WebDataBinderFactory binderFactory) {
-		HttpServletRequest request = webRequest.getNativeRequest(HttpServletRequest.class);
-		if (request.getAttribute(CACHE_ATTRIBUT) instanceof AktuellerNutzer bekannt) {
-			return bekannt;
-		}
-		AktuellerNutzer nutzer = nutzerErkennung.erkenne(sessionId(request), token(request));
-		request.setAttribute(CACHE_ATTRIBUT, nutzer);
-		return nutzer;
-	}
-
-	private @Nullable String sessionId(HttpServletRequest request) {
-		Cookie[] cookies = request.getCookies();
-		if (cookies == null) {
-			return null;
-		}
-		for (Cookie cookie : cookies) {
-			if (sessionCookieName.equals(cookie.getName())) {
-				return cookie.getValue();
-			}
-		}
-		return null;
-	}
-
-	/**
-	 * Wie PHP {@code $_REQUEST['token']}: Query- oder Formular-Parameter; bei mehrfachem Vorkommen
-	 * gewinnt wie in PHP der letzte Wert.
-	 */
-	private static @Nullable String token(HttpServletRequest request) {
-		String[] werte = request.getParameterValues("token");
-		return werte == null || werte.length == 0 ? null : werte[werte.length - 1];
+		return ermittlung.ermittle(webRequest.getNativeRequest(HttpServletRequest.class));
 	}
 }
