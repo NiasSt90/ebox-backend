@@ -44,6 +44,15 @@ class FilterParameterLeser {
 	 *         oder fremd (kein Preset); {@code s}/{@code ns} als Array (PHP-TypeError)
 	 */
 	@Nullable Filterkriterien lese(LegacyParameter p, AktuellerNutzer nutzer) {
+		Gelesen gelesen = leseMitFilter(p, nutzer);
+		return gelesen.uploaderUngueltig() ? null : gelesen.kriterien();
+	}
+
+	/**
+	 * Wie {@link #lese}, dazu {@code filterid}, {@code filtername} und {@code is_preset} – jeweils der
+	 * gespeicherte Wert, überschrieben vom expliziten Parameter ({@code RestFilterParams::getFromArgs}).
+	 */
+	Gelesen leseMitFilter(LegacyParameter p, AktuellerNutzer nutzer) {
 		String suche = text(p, "s");
 		Long filterid = Php.alsGueltigeGanzzahl(p.roh("filterid"));
 		if (suche != null) {
@@ -53,23 +62,22 @@ class FilterParameterLeser {
 				suche = "";
 			}
 		}
-		Filterkriterien basis = Filterkriterien.KEINE;
+		GespeicherteFilter.Filter gespeichert = null;
 		if (filterid != null) {
 			if (filterid <= 0) {
 				throw new IllegalArgumentException("Ungültige filterid " + filterid);
 			}
-			basis = gespeicherte.sichtbarer(nutzer.uid(), filterid)
-					.orElseThrow(() -> new IllegalArgumentException("Filter nicht gefunden oder fremd"))
-					.kriterien();
+			gespeichert = gespeicherte.sichtbarer(nutzer.uid(), filterid)
+					.orElseThrow(() -> new IllegalArgumentException("Filter nicht gefunden oder fremd"));
 		}
+		Filterkriterien basis = gespeichert == null ? Filterkriterien.KEINE : gespeichert.kriterien();
 
 		List<Long> uploader = null;
+		boolean uploaderUngueltig = false;
 		if (p.vorhanden("uid")) {
 			uploader = ganzzahlenImSql(p.textListe("uid"));
-			if (uploader == null) {
-				// Drupal verkettet uid[] roh in ARRAY[…]: ungültiges SQL, leere Liste
-				return null;
-			}
+			// Drupal verkettet uid[] roh in ARRAY[…]: ungültiges SQL
+			uploaderUngueltig = uploader == null;
 		}
 		Filterkriterien explizit = new Filterkriterien(suche, text(p, "ns"), genres(p), p.wahrheitswert("not_genre"),
 				genreAusschluss(p), artistnids(p), uploader, ganzzahl(p, "votings"), p.wahrheitswert("bookmarked"),
@@ -77,7 +85,19 @@ class FilterParameterLeser {
 				p.wahrheitswert("score"), eigeneVotes(p), ganzzahl(p, "entriesperartist"),
 				ganzzahl(p, "ignore_entries_from_artists_voted_last_x_days"),
 				ganzzahl(p, "ignore_entries_from_artists_listened_last_x_days"));
-		return basis.ueberschriebenVon(explizit);
+		String name = p.roh("filtername");
+		Boolean preset = p.wahrheitswert("is_preset");
+		return new Gelesen(filterid, basis.ueberschriebenVon(explizit),
+				name != null ? name : gespeichert == null ? null : gespeichert.filtername(),
+				preset != null ? preset : gespeichert == null ? null : Boolean.valueOf(gespeichert.preset()), uploaderUngueltig);
+	}
+
+	/**
+	 * @param filterid aus {@code filterid} oder {@code s=filterid:<n>}
+	 * @param uploaderUngueltig {@code uid[]} hätte in Drupal ungültiges SQL ergeben
+	 */
+	record Gelesen(@Nullable Long filterid, Filterkriterien kriterien, @Nullable String filtername, @Nullable Boolean preset,
+			boolean uploaderUngueltig) {
 	}
 
 	private static @Nullable String text(LegacyParameter p, String name) {

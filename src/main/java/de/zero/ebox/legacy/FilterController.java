@@ -23,6 +23,7 @@ import de.zero.ebox.filter.GespeicherteFilter;
 import de.zero.ebox.filter.SetFilter;
 import de.zero.ebox.set.SetLesedaten;
 import de.zero.ebox.user.AktuellerNutzer;
+import de.zero.ebox.user.Rolle;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Set-Liste nach Filter, Filter-Abgleich der App und gespeicherte Filter (Vertrag 4.3, 4.6, 4.15). */
@@ -111,15 +112,16 @@ class FilterController {
 		String id = parameter.roh("id");
 		Long filterid = id == null && !parameter.vorhanden("id") ? null : Php.alsInt(id);
 		List<Map<String, @Nullable Object>> filter = gespeicherte.sichtbare(nutzer.uid(), filterid).stream()
-				.map(this::filterDto).toList();
+				.map(f -> filterDto(f.filterid(), f.filtername(), f.preset(), f.kriterien())).toList();
 		Map<String, Object> antwort = new LinkedHashMap<>();
 		antwort.put("filters", filter);
 		antwort.put("successful", true);
 		return antwort;
 	}
 
-	private Map<String, @Nullable Object> filterDto(GespeicherteFilter.Filter filter) {
-		Filterkriterien k = filter.kriterien();
+	/** {@code erzeugeRestFilterDto}: Parameternamen als Schlüssel in Drupals Reihenfolge, {@code djs} als djids. */
+	private Map<String, @Nullable Object> filterDto(@Nullable Integer filterid, @Nullable String filtername,
+			@Nullable Boolean preset, Filterkriterien k) {
 		Map<String, @Nullable Object> dto = new LinkedHashMap<>();
 		dto.put("s", k.titelsuche());
 		dto.put("ns", k.titelAusschluss());
@@ -136,12 +138,77 @@ class FilterController {
 		dto.put("score", k.score());
 		dto.put("myvotes", k.eigeneVotes());
 		dto.put("entriesperartist", k.setsProArtist());
-		dto.put("filterid", filter.filterid());
-		dto.put("filtername", filter.filtername());
-		dto.put("is_preset", filter.preset());
+		dto.put("filterid", filterid);
+		dto.put("filtername", filtername);
+		dto.put("is_preset", preset);
 		dto.put("ignore_entries_from_artists_voted_last_x_days", k.ohneArtistsBewertetSeitTagen());
 		dto.put("ignore_entries_from_artists_listened_last_x_days", k.ohneArtistsGehoertSeitTagen());
 		return dto;
+	}
+
+	/**
+	 * {@code POST js-api/mischungxl/editfilter}: ohne {@code filterid} neuen Filter anlegen, sonst ändern
+	 * ({@code FilterDAO::filter_edit}). Parameter wie beim Index; {@code filtername} ist Pflicht. Der gespeicherte
+	 * Filter wird geladen und von den Parametern überschrieben. Behoben: nur Admins setzen {@code is_preset};
+	 * keine roh verketteten Werte im SQL.
+	 */
+	@PostMapping(path = { "/js-api/mischungxl/editfilter", "/js-api/mischungxl/editfilter.json" },
+			produces = MediaType.APPLICATION_JSON_VALUE)
+	Map<String, Object> editfilter(LegacyParameter parameter, AktuellerNutzer nutzer) {
+		parameter.pflicht("filtername");
+		AnonymVerbotenException.pruefe(nutzer);
+		FilterParameterLeser.Gelesen gelesen = leser.leseMitFilter(parameter, nutzer);
+		boolean admin = nutzer.hatRolle(Rolle.ADMIN);
+		Map<String, Object> antwort = new LinkedHashMap<>();
+		if (gelesen.uploaderUngueltig()) {
+			antwort.put("successful", false);
+			antwort.put("message", "ungültige uid-Liste");
+			return antwort;
+		}
+		boolean preset = admin && Boolean.TRUE.equals(gelesen.preset());
+		Integer filterid;
+		if (gelesen.filterid() == null) {
+			filterid = gespeicherte.anlegen(nutzer.uid(), gelesen.filtername(), preset, gelesen.kriterien());
+		}
+		else {
+			filterid = gelesen.filterid().intValue();
+			if (!gespeicherte.darfAendern(filterid, nutzer.uid(), admin)) {
+				antwort.put("successful", false);
+				antwort.put("message", "update of Filter " + filterid + " not possible or allowed.");
+				return antwort;
+			}
+			gespeicherte.aendern(filterid, nutzer.uid(), gelesen.filtername(), preset, gelesen.kriterien());
+		}
+		antwort.put("filter", filterDto(filterid, gelesen.filtername(), admin || gelesen.preset() == null ? gelesen.preset() : Boolean.FALSE,
+				gelesen.kriterien()));
+		antwort.put("successful", true);
+		return antwort;
+	}
+
+	/**
+	 * {@code POST js-api/mischungxl/deletefilter?filterid=}: eigenen Filter bzw. als Admin ein Preset löschen
+	 * ({@code FilterDAO::filter_delete}).
+	 */
+	@PostMapping(path = { "/js-api/mischungxl/deletefilter", "/js-api/mischungxl/deletefilter.json" },
+			produces = MediaType.APPLICATION_JSON_VALUE)
+	Map<String, Object> deletefilter(LegacyParameter parameter, AktuellerNutzer nutzer) {
+		AnonymVerbotenException.pruefe(nutzer);
+		FilterParameterLeser.Gelesen gelesen = leser.leseMitFilter(parameter, nutzer);
+		Map<String, Object> antwort = new LinkedHashMap<>();
+		if (gelesen.filterid() == null) {
+			antwort.put("successful", false);
+			antwort.put("message", "no valid filterid ");
+			return antwort;
+		}
+		int filterid = gelesen.filterid().intValue();
+		if (!gespeicherte.darfAendern(filterid, nutzer.uid(), nutzer.hatRolle(Rolle.ADMIN))) {
+			antwort.put("successful", false);
+			antwort.put("message", "Nicht Authoriziert diesen Filter zu löschen.");
+			return antwort;
+		}
+		gespeicherte.loeschen(filterid);
+		antwort.put("successful", true);
+		return antwort;
 	}
 
 	/**
