@@ -1,37 +1,51 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-			xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
+
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>2.4.2</version>
-		<relativePath/> <!-- lookup parent from repository -->
+		<version>4.1.2</version>
+		<relativePath/>
 	</parent>
-	<groupId>de.0zero.ebox</groupId>
+
+	<groupId>de.zero.ebox</groupId>
 	<artifactId>ebox-backend</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>0.1.0-SNAPSHOT</version>
 	<name>ebox-backend</name>
-	<description>Electrobox Backend</description>
+	<description>Nachfolge-Backend von Electrobox, löst mischungxl schrittweise ab</description>
 
 	<properties>
-		<java.version>13</java.version>
+		<java.version>25</java.version>
+		<!-- Legacy-Schema von mischungxl (Drupal). Quelle für den jOOQ-Codegen und die Testdatenbank. -->
+		<legacy.schema.file>${project.basedir}/src/main/resources/db/legacy-schema.sql</legacy.schema.file>
+		<!-- Ziel-Image; das Tag (Git-Commit) setzt scripts/build-image.sh -->
+		<image.name>nexus-docker.intentus.de/electrobox/ebox-backend</image.name>
+		<jib-maven-plugin.version>3.5.2</jib-maven-plugin.version>
+		<postgres.image>postgres:17.5</postgres.image>
 	</properties>
 
 	<dependencies>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-data-r2dbc</artifactId>
+			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-webflux</artifactId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
 		</dependency>
-
 		<dependency>
-			<groupId>io.r2dbc</groupId>
-			<artifactId>r2dbc-postgresql</artifactId>
-			<scope>runtime</scope>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-jooq</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.postgresql</groupId>
@@ -40,33 +54,28 @@
 		</dependency>
 
 		<dependency>
-			<groupId>org.projectlombok</groupId>
-			<artifactId>lombok</artifactId>
-			<optional>true</optional>
-		</dependency>
-
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-devtools</artifactId>
-			<scope>runtime</scope>
-			<optional>true</optional>
-		</dependency>
-
-		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
-			<groupId>io.projectreactor</groupId>
-			<artifactId>reactor-test</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
-
 		<dependency>
-			<groupId>org.skyscreamer</groupId>
-			<artifactId>jsonassert</artifactId>
-			<version>1.5.0</version>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-testcontainers</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-postgresql</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
@@ -77,15 +86,104 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
+			<!-- Generierter jOOQ-Code liegt eingecheckt unter src/main/jooq (Schema ist bis zur Abschaltung eingefroren). -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>build-helper-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>add-jooq-sources</id>
+						<phase>generate-sources</phase>
+						<goals><goal>add-source</goal></goals>
+						<configuration>
+							<sources><source>src/main/jooq</source></sources>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>com.google.cloud.tools</groupId>
+				<artifactId>jib-maven-plugin</artifactId>
+				<version>${jib-maven-plugin.version}</version>
+				<configuration>
+					<from>
+						<image>eclipse-temurin:25-jre</image>
+					</from>
+					<to>
+						<image>${image.name}</image>
+					</to>
+					<container>
+						<ports><port>8080</port></ports>
+						<user>1000:1000</user>
+						<environment>
+							<TZ>Europe/Berlin</TZ>
+						</environment>
+					</container>
+				</configuration>
+			</plugin>
 		</plugins>
 	</build>
 
-	<repositories>
-		<repository>
-			<id>spring-milestones</id>
-			<name>Spring Milestones</name>
-			<url>https://repo.spring.io/milestone</url>
-		</repository>
-	</repositories>
-
+	<profiles>
+		<!--
+			jOOQ-Code neu generieren: nur über scripts/generate-jooq.sh, das eine temporäre Postgres
+			mit dem Legacy-Schema startet und die JDBC-Daten per -Djooq.jdbc.* übergibt.
+		-->
+		<profile>
+			<id>jooq-codegen</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.jooq</groupId>
+						<artifactId>jooq-codegen-maven</artifactId>
+						<version>${jooq.version}</version>
+						<executions>
+							<execution>
+								<id>generate-legacy</id>
+								<phase>generate-sources</phase>
+								<goals><goal>generate</goal></goals>
+							</execution>
+						</executions>
+						<dependencies>
+							<dependency>
+								<groupId>org.postgresql</groupId>
+								<artifactId>postgresql</artifactId>
+								<version>${postgresql.version}</version>
+							</dependency>
+						</dependencies>
+						<configuration>
+							<jdbc>
+								<driver>org.postgresql.Driver</driver>
+								<url>${jooq.jdbc.url}</url>
+								<user>${jooq.jdbc.user}</user>
+								<password>${jooq.jdbc.password}</password>
+							</jdbc>
+							<generator>
+								<database>
+									<name>org.jooq.meta.postgres.PostgresDatabase</name>
+									<inputSchema>public</inputSchema>
+									<outputSchemaToDefault>false</outputSchemaToDefault>
+									<includes>.*</includes>
+								</database>
+								<generate>
+									<javaTimeTypes>true</javaTimeTypes>
+									<records>true</records>
+									<pojos>false</pojos>
+									<daos>false</daos>
+									<routines>true</routines>
+									<sequences>true</sequences>
+									<comments>false</comments>
+								</generate>
+								<target>
+									<packageName>de.zero.ebox.db.legacy</packageName>
+									<directory>src/main/jooq</directory>
+									<clean>true</clean>
+								</target>
+							</generator>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 </project>

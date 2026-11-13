@@ -1,18 +1,62 @@
-= NextGen Backend for Electrobox
+= ebox-backend
 
-Based on Reactive-Spring (Webflux) this code should replace the old drupal backend +
-and provide the needed REST-Services for all Electrobox (formerly named Manitoba-App) projects like
+Nachfolge-Backend von Electrobox. Es löst das Legacy-Backend *mischungxl* (Drupal 6) schrittweise ab (Strangler):
+nginx leitet pro Pfad entweder an mischungxl oder an ebox-backend weiter, beide arbeiten auf derselben Postgres-Datenbank.
+Planung, Entscheidungen und Fachsprache liegen im Infra-Repo `electrobox-infra` (Map `.scratch/abloesung-mischungxl/`, `GLOSSARY.md`, `docs/adr/`).
 
-- Electrobox-Android
-- Electrobox-Web(React)/SPA
-- Electrobox-Kodi (python developer support/new-owner needed!)
-- Electrobox-Alexa (still privat/prototype)
+== Stack
 
-The project milestones:
+* Java 25, Spring Boot 4.1 (MVC mit Virtual Threads)
+* jOOQ für den Datenzugriff, Code generiert aus dem Drupal-Schema
+* Flyway nur für das eigene Schema `ebox`; das Drupal-Schema `public` wird bis zur Abschaltung nicht verändert
+* Testcontainers (Postgres 17.5) für Integrationstests
+* Jib für das Image, Registry `nexus-docker.intentus.de`
 
-. a Backend with same security-support (Form-Submit/Token) but all calls are forwarded to drupal backend.
-. replace each single service with an own implementation based on the exakt same database. (*same layout and database*). All services should behave exactly as the legacy ones.
-. add some new (REST)services for file-uploads and other management functions to replace some still needed parts of the old Drupal-UI.
-. From here the old backend can be removed, if Electrobox-Web has added the needed upload/management parts.
-. add modern security (at first optional) with OpenID-Connect
-. improve api (/v2) with better structured services.
+== Aufbau
+
+[cols="1,3"]
+|===
+| `de.zero.ebox.<fachbereich>` | Fachlogik pro Fachbereich: `set`, `artist`, `vote`, `bookmark`, `filter`, `comment`, `score`, `user`
+| `de.zero.ebox.legacy` | Adapter-Schicht der Legacy-API. Alle Eigenheiten des mischungxl-Vertrags (Zahlen als Strings, `[true]`, fehlende Keys, Parameter nur im Query-String) liegen ausschließlich hier.
+| `de.zero.ebox.db.legacy` (`src/main/jooq`) | Generierter jOOQ-Code für das Drupal-Schema – eingecheckt, nicht von Hand ändern
+| `src/main/resources/db/legacy-schema.sql` | Schema-Dump von mischungxl (ohne Daten); Quelle für Codegen und Testdatenbank
+| `src/main/resources/db/migration` | Flyway-Migrationen für das Schema `ebox`
+|===
+
+== Bauen und testen
+
+Voraussetzungen: JDK 25, Docker (für die Tests).
+
+[source,bash]
+----
+./mvnw verify
+----
+
+== Konfiguration
+
+[cols="1,2"]
+|===
+| `EBOX_DB_URL` | JDBC-URL der gemeinsamen Datenbank (Standard: `jdbc:postgresql://localhost:5432/www_dj_junkies_de`)
+| `EBOX_DB_USER` | DB-Nutzer (Standard: `mt`)
+| `EBOX_DB_PASSWORD` | DB-Passwort – nur über die Umgebung, nie im Repo
+|===
+
+Health: `GET /actuator/health` (inkl. `/liveness` und `/readiness`).
+
+== Legacy-Schema und jOOQ-Code aktualisieren
+
+Das Drupal-Schema ist bis zur Abschaltung eingefroren. Ändert es sich doch:
+
+. `src/main/resources/db/legacy-schema.sql` durch einen neuen Schema-Dump ersetzen (schema-only, z. B. per `dump-schema.sh` im Infra-Repo).
+. `./scripts/generate-jooq.sh` ausführen – startet eine temporäre Postgres im Container, lädt das Schema und generiert `src/main/jooq` neu.
+. Build und Tests laufen lassen, Änderungen gemeinsam committen.
+
+== Image bauen
+
+[source,bash]
+----
+./scripts/build-image.sh --local   # nur ins lokale Docker
+./scripts/build-image.sh           # Push nach nexus-docker.intentus.de (vorher: docker login nexus-docker.intentus.de)
+----
+
+Das Tag ist der kurze Git-Commit (mit `-dirty` bei uncommitteten Änderungen).
