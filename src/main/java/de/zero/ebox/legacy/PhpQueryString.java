@@ -63,6 +63,11 @@ final class PhpQueryString {
 		return werte.get(name) instanceof Skalar s ? s.wert() : null;
 	}
 
+	/** Namen in Reihenfolge des ersten Auftretens. */
+	List<String> namen() {
+		return List.copyOf(werte.keySet());
+	}
+
 	/** Ob der Parameter überhaupt vorkommt ({@code isset($_GET[name])}), auch leer oder als Liste. */
 	boolean vorhanden(String name) {
 		return werte.containsKey(name);

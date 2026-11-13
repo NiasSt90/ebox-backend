@@ -45,6 +45,25 @@ final class Php {
 		return m.find() ? Double.valueOf(m.group(1)) : null;
 	}
 
+	/** PHP-8-{@code is_numeric}: Leerraum vorn/hinten erlaubt, sonst nur eine vollständige Zahl. */
+	static boolean istNumerisch(@Nullable String wert) {
+		return wert != null && wert.matches("[ \\t\\n\\r\\v\\f]*[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?[ \\t\\n\\r\\v\\f]*");
+	}
+
+	/**
+	 * PHP-8-Vergleich {@code $wert == 0} für einen Request-Parameter: numerische Strings werden als Zahl
+	 * verglichen, alle anderen als String mit {@code "0"} (also nur gleich, wenn der String {@code "0"} ist).
+	 */
+	static boolean gleichNull(@Nullable String wert) {
+		if (wert == null) {
+			return true;
+		}
+		if (istNumerisch(wert)) {
+			return Double.parseDouble(wert.strip()) == 0;
+		}
+		return wert.equals("0");
+	}
+
 	/**
 	 * {@code filter_var($wert, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)}:
 	 * {@code true/1/on/yes} → true, {@code false/0/off/no/""} → false, sonst {@code null}.
