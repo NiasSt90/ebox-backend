@@ -40,6 +40,8 @@ Voraussetzungen: JDK 25, Docker (für die Tests).
 | `EBOX_DB_USER` | DB-Nutzer (Standard: `mt`)
 | `EBOX_DB_PASSWORD` | DB-Passwort – nur über die Umgebung, nie im Repo
 | `EBOX_DRUPAL_BASE_URL` | `$base_url` von Drupal (= `WEB_URL` im Compose-Projekt), z. B. `https://www.dj-junkies.de`; daraus folgt der Name des Session-Cookies (Standard: `http://localhost:8080`)
+| `EBOX_JOBS_SCORE_ENABLED` | Block C (stündlicher Score-Neuaufbau) einschalten (Standard: `false`); nur zusammen mit `MXL_JOBS_DISABLED=C` in Drupal
+| `EBOX_JOBS_SCORE_CRON` | Zeitplan des Score-Jobs als Spring-Cron (Standard: `0 0 * * * *`, stündlich)
 |===
 
 Health: `GET /actuator/health` (inkl. `/liveness` und `/readiness`).
@@ -71,6 +73,12 @@ Endpunkte unter `/js-api/…` verhalten sich wie Drupals Services-Server (Vertra
 Filter (`de.zero.ebox.filter`): `SetFilter` folgt Drupals `listsets_search_create_query` Baustein für Baustein und nutzt dieselben Views und Funktionen des Drupal-Schemas (`view_mischungxl_nodes`, `view_mischungxl_djrating`, `view_mischungxl_nodes_to_delete`, `mxl_get_tree_terms`), alle Werte als Bind-Parameter. Wo Drupal aus roh verketteten Parametern ungültiges SQL baut, liefert ebox-backend wie Drupal eine leere Liste (`FilterParameterLeser`, `FilterController`). Bewusst behoben: unbekannte djids heben den Artist-Filter nicht auf, `before` wirkt in `filtercheck` auch ohne `entriesperartist`.
 
 Jeder Endpunkt wird mit dem Differential-Test im Infra-Repo gegen Drupal abgeglichen (`difftest/run.sh --nur <endpunkt>`, ebox-backend lokal auf Port 8081).
+
+== Score (`de.zero.ebox.score`)
+
+* `ScoreNeuaufbau`: Block C wie Drupals `ScoreData::process` – fünf Teilwerte je Nutzer (Rolle `mischungxl`) und aktivem Set, normalisiert auf 0..10000 (Rand 5 %, Alter 0 %), abgelegt mit Faktor 10/50 wie Drupal. `ScoreJob` läuft per `@Scheduled` mit ShedLock (`ebox.shedlock`) nur bei `EBOX_JOBS_SCORE_ENABLED=true`.
+* Gewichte pro Nutzer (`mischungxl_user_settings.scoring_vector`) wirken beim Lesen (`ScoreGewichte`): `Σ teilwert·gewicht / 10`, bei den Standardgewichten genau Drupals Summe. Genutzt von `modifiedscores`, Filter `score`, Sortierung nach Score und `entriesperartist`.
+* Abgleich mit Drupal: auf dem Seed identische Teilwerte (Testressource `score/drupal-seed-scores.txt`), auf dem Prod-Dump 1,42 Mio. Zeilen identisch bis auf den zeitabhängigen Alters-Teilwert (±1).
 
 == Legacy-Schema und jOOQ-Code aktualisieren
 

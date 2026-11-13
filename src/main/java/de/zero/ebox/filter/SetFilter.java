@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import de.zero.ebox.filter.Filterkriterien.Basisfilter;
+import de.zero.ebox.score.ScoreGewichte;
+import de.zero.ebox.set.DrupalVariablen;
 
 /**
  * Wählt Sets nach {@link Filterkriterien} aus, wie Drupals {@code listsets_search_create_query}
@@ -34,21 +36,22 @@ public class SetFilter {
 
 	private static final Logger LOG = LoggerFactory.getLogger(SetFilter.class);
 
-	/**
-	 * Score eines Sets für den Nutzer: Summe der Teilwerte. Ticket E1/05 ersetzt das durch die
-	 * gewichtete Summe; bei gleichen Gewichten bleibt die Reihenfolge dieselbe.
-	 */
-	static final String SCORE = "(SELECT sum(s) FROM unnest(score.score) AS s)";
+	/** Score eines Sets für den Nutzer, mit seinen Gewichten (ein Bind-Parameter: {@link ScoreGewichte#gewichte}). */
+	private static final String SCORE = ScoreGewichte.summeSql("score.score");
 
 	/** Wie Drupals {@code preg_match('/^\/(.*)\/$/')}: {@code /…/} ist ein Regulärer Ausdruck. */
 	private static final Pattern REGEX_SUCHE = Pattern.compile("^/(.*)/$", Pattern.UNIX_LINES);
 
-	private static final Pattern SERIALISIERTE_ZAHL = Pattern.compile("^(?:s:\\d+:\"|i:)\\s*([+-]?\\d+)");
-
 	private final DSLContext dsl;
 
-	public SetFilter(DSLContext dsl) {
+	private final DrupalVariablen variablen;
+
+	private final ScoreGewichte gewichte;
+
+	public SetFilter(DSLContext dsl, DrupalVariablen variablen, ScoreGewichte gewichte) {
 		this.dsl = dsl;
+		this.variablen = variablen;
+		this.gewichte = gewichte;
 	}
 
 	/** Eine Seite der Ergebnisliste. */
@@ -167,11 +170,14 @@ public class SetFilter {
 		if (basisfilter == Basisfilter.MEINE_BEST_OF) {
 			a.sql.append(", my.timestamp AS mytimestamp");
 		}
+		Integer[] nutzerGewichte = score || proArtist ? gewichte.gewichte(uid) : new Integer[0];
 		if (score) {
 			a.sql.append(", ").append(SCORE).append(" AS score");
+			a.binds.add(nutzerGewichte);
 		}
 		if (proArtist) {
 			a.sql.append(", row_number() OVER (PARTITION BY n.artistnids[1] ORDER BY ").append(SCORE).append(" DESC) AS artistindex");
+			a.binds.add(nutzerGewichte);
 		}
 
 		a.sql.append("\nFROM view_mischungxl_nodes n");
@@ -362,8 +368,8 @@ public class SetFilter {
 			return;
 		}
 		String nicht = k.ist(k.genresNegiert()) ? "NOT " : "";
-		for (String variable : List.of("mischungxl_tax_vocabulary", "mischungxl_artist_tax_vocabulary")) {
-			Set<Integer> vokabular = tidsDesVokabulars(variable);
+		for (String variable : List.of(DrupalVariablen.VOKABULAR_GENRES, DrupalVariablen.VOKABULAR_TAGS)) {
+			Set<Integer> vokabular = tidsDesVokabulars(variablen.ganzzahl(variable));
 			List<Integer> tids = gewaehlt.stream().filter(vokabular::contains).toList();
 			if (!tids.isEmpty()) {
 				a.sql.append("\nAND ").append(nicht).append("(");
@@ -380,10 +386,7 @@ public class SetFilter {
 		}
 	}
 
-	private Set<Integer> tidsDesVokabulars(String variable) {
-		String serialisiert = dsl.resultQuery("SELECT value FROM variable WHERE name = ?", variable).fetchOne(0, String.class);
-		Matcher zahl = serialisiert == null ? null : SERIALISIERTE_ZAHL.matcher(serialisiert);
-		int vid = zahl != null && zahl.find() ? Integer.parseInt(zahl.group(1)) : 0;
+	private Set<Integer> tidsDesVokabulars(int vid) {
 		return new HashSet<>(dsl.resultQuery("SELECT tid FROM term_data WHERE vid = ?", vid).fetch(0, Integer.class));
 	}
 

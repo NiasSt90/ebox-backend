@@ -255,9 +255,9 @@ public class SetLeser {
 				.from(NODEVOTE)
 				.leftJoin(USERS).on(USERS.UID.eq(NODEVOTE.UID))
 				.where(NODEVOTE.NID.eq(any(nids)))
-				// Drupal sortiert nicht; sein Plan (Hash-Join, users als Probe-Seite) liefert die Votes in der
-				// physischen Reihenfolge der Nutzer. Die gebündelte Abfrage hätte einen anderen Plan, deshalb ausdrücklich
-				.orderBy(NODEVOTE.NID, field(name("users", "ctid")))
+				// Drupal sortiert nicht: Je nach Plan (Statistik) kommen die Votes in der physischen Reihenfolge
+				// der Votes oder der Nutzer – die Reihenfolge ist undefiniert. Hier fest: Reihenfolge der Abgabe
+				.orderBy(NODEVOTE.NID, field(name("nodevote", "ctid")))
 				.forEach(r -> {
 					if (r.value6() != null) {
 						listen.computeIfAbsent(r.value1(), k -> new ArrayList<>())
