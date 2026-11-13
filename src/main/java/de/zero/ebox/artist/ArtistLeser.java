@@ -9,6 +9,7 @@ import static de.zero.ebox.db.legacy.Tables.TERM_NODE;
 import static de.zero.ebox.db.legacy.Tables.USERS;
 import static de.zero.ebox.db.legacy.Tables.VOCABULARY;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +77,29 @@ public class ArtistLeser {
 	public List<Integer> nidsZuDjid(int djid) {
 		return dsl.selectDistinct(MISCHUNGXL_ARTIST_NODES.NID).from(MISCHUNGXL_ARTIST_NODES)
 				.where(MISCHUNGXL_ARTIST_NODES.DJID.eq(djid)).fetch(MISCHUNGXL_ARTIST_NODES.NID);
+	}
+
+	/** artistnids zu (Legacy-)djids, wie Drupals {@code ArtistDao::wandleInArtistNids}; unbekannte fehlen. */
+	@Transactional(readOnly = true)
+	public List<Integer> artistnidsZuDjids(Collection<Long> djids) {
+		if (djids.isEmpty()) {
+			return List.of();
+		}
+		return dsl.resultQuery("SELECT DISTINCT an.nid FROM mischungxl_artist_nodes an WHERE an.djid = ANY (?::bigint[])",
+				(Object) djids.toArray(Long[]::new)).fetch(0, Integer.class);
+	}
+
+	/**
+	 * (Legacy-)djids zu artistnids, wie Drupals {@code ArtistDao::wandleInDjIds}; Reihenfolge wie
+	 * Drupal ({@code DISTINCT} ohne Sortierung).
+	 */
+	@Transactional(readOnly = true)
+	public List<Integer> djidsZuArtistnids(Collection<Integer> artistnids) {
+		if (artistnids.isEmpty()) {
+			return List.of();
+		}
+		return dsl.resultQuery("SELECT DISTINCT an.djid FROM mischungxl_artist_nodes an WHERE ?::integer[] && ARRAY[nid]",
+				(Object) artistnids.toArray(Integer[]::new)).fetch(0, Integer.class);
 	}
 
 	/**

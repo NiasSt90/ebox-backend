@@ -1,5 +1,6 @@
 package de.zero.ebox.legacy;
 
+import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -62,6 +63,38 @@ final class Php {
 			return Double.parseDouble(wert.strip()) == 0;
 		}
 		return wert.equals("0");
+	}
+
+	/**
+	 * {@code filter_var($wert, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE)}: Leerraum vorn/hinten
+	 * erlaubt, Vorzeichen erlaubt, keine führenden Nullen, kein Bruch; sonst {@code null}.
+	 */
+	static @Nullable Long alsGueltigeGanzzahl(@Nullable String wert) {
+		if (wert == null) {
+			return null;
+		}
+		String text = wert.replaceAll("^[ \\t\\n\\r\\x0B\\x00]+|[ \\t\\n\\r\\x0B\\x00]+$", "");
+		if (!text.matches("[+-]?(0|[1-9]\\d*)")) {
+			return null;
+		}
+		try {
+			return Long.parseLong(text.startsWith("+") ? text.substring(1) : text);
+		}
+		catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Wert, den PostgreSQL aus einem roh ins SQL verketteten Parameter liest ({@code LIMIT 5},
+	 * {@code created < 1.5e9}): eine Zahl mit optionalem Vorzeichen und Leerraum; sonst {@code null}
+	 * (Drupal baut dann ungültiges SQL).
+	 */
+	static @Nullable BigDecimal alsSqlZahl(@Nullable String wert) {
+		if (wert == null || !wert.matches("\\s*[+-]?\\s*(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?\\s*")) {
+			return null;
+		}
+		return new BigDecimal(wert.replaceAll("\\s", "").replace("+", ""));
 	}
 
 	/**

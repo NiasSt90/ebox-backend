@@ -1,9 +1,13 @@
 package de.zero.ebox.legacy;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -119,5 +123,31 @@ final class LegacyBody {
 		catch (NumberFormatException e) {
 			return null;
 		}
+	}
+
+	/** Wie {@link #nidListe(JsonMapper, String, String, Supplier)} mit den Formularfeldern des Requests. */
+	static NidListe nidListe(JsonMapper mapper, @Nullable String body, @Nullable String contentType,
+			HttpServletRequest request) {
+		return nidListe(mapper, body, contentType,
+				() -> contentType == null ? PhpQueryString.parse(body) : formularFelder(request));
+	}
+
+	/**
+	 * Felder eines form-urlencoded Bodies. Tomcat hat den Body schon in die Request-Parameter gelesen
+	 * (die Token-Prüfung fragt {@code token} ab); Query-Parameter gehören nicht dazu. Ohne
+	 * {@code Content-Type} parst Tomcat nicht, dann gilt der rohe Body.
+	 */
+	private static PhpQueryString formularFelder(HttpServletRequest request) {
+		PhpQueryString query = PhpQueryString.parse(request.getQueryString());
+		StringBuilder body = new StringBuilder();
+		request.getParameterMap().forEach((name, werte) -> {
+			if (!query.vorhanden(name)) {
+				for (String wert : werte) {
+					body.append(body.isEmpty() ? "" : "&").append(URLEncoder.encode(name, StandardCharsets.UTF_8))
+							.append('=').append(URLEncoder.encode(wert, StandardCharsets.UTF_8));
+				}
+			}
+		});
+		return PhpQueryString.parse(body.toString());
 	}
 }

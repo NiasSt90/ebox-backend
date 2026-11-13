@@ -68,6 +68,8 @@ Endpunkte unter `/js-api/…` verhalten sich wie Drupals Services-Server (Vertra
 * Seitenweise Ergebnisse wie `pager_query` (`DrupalPager`: zu große Seite → letzte Seite)
 * Zahlen kommen als JSON-Zahlen; Zahl vs. String vergleicht der Differential-Test nicht (Messlatte)
 
+Filter (`de.zero.ebox.filter`): `SetFilter` folgt Drupals `listsets_search_create_query` Baustein für Baustein und nutzt dieselben Views und Funktionen des Drupal-Schemas (`view_mischungxl_nodes`, `view_mischungxl_djrating`, `view_mischungxl_nodes_to_delete`, `mxl_get_tree_terms`), alle Werte als Bind-Parameter. Wo Drupal aus roh verketteten Parametern ungültiges SQL baut, liefert ebox-backend wie Drupal eine leere Liste (`FilterParameterLeser`, `FilterController`). Bewusst behoben: unbekannte djids heben den Artist-Filter nicht auf, `before` wirkt in `filtercheck` auch ohne `entriesperartist`.
+
 Jeder Endpunkt wird mit dem Differential-Test im Infra-Repo gegen Drupal abgeglichen (`difftest/run.sh --nur <endpunkt>`, ebox-backend lokal auf Port 8081).
 
 == Legacy-Schema und jOOQ-Code aktualisieren

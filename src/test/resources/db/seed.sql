@@ -50,7 +50,9 @@
 --   Votes (nodevote), Bookmarks, Play-Meldungen (mischungxl_listening und _log),
 --   ein Kommentar (cid 1 an Set 2001), Preset-Filter 1-4 (Eigentümer madmin)
 --   und ein eigener Filter 5 des Nutzers.
---   Scores (mischungxl_scores) fehlen; sie entstehen im stündlichen Drupal-Cron.
+--   Scores (mischungxl_scores) für nutzer und madmin an allen aktiven Sets,
+--   mit verschiedenen Summen (deterministische Sortierung); sonst entstehen sie
+--   im stündlichen Score-Job.
 --
 -- Alle Sets haben need_update = false, damit Drupals Minuten-Cron sie nicht neu
 -- aufbereitet. lastfm_nexttry liegt in 2033, damit kein Last.fm-Abgleich läuft.
@@ -642,6 +644,15 @@ INSERT INTO mischungxl_filter (filterid, uid, filtername, is_preset, titlesearch
     (3, 4, 'Fremde Best-Of', true, '', '', NULL, NULL, false, NULL, NULL, 5, false, false, false, false, false, NULL, 0, 0, 0),
     (4, 4, 'Empfehlungen', true, '', '', NULL, NULL, false, NULL, NULL, 0, false, false, false, true, true, NULL, 1, 0, 0),
     (5, 2, 'Techno ungehört', false, '', '/ live /', '{118}', NULL, false, NULL, NULL, 0, false, false, true, false, false, NULL, 0, 0, 0);
+
+-- Scores (5 Teilwerte wie der Score-Job; Summe je Nutzer und Set verschieden)
+INSERT INTO mischungxl_scores (nid, uid, timestamp, score)
+SELECT n.nid, u.uid, 1792500000,
+       ARRAY[(n.nid * u.f1) % 1000, (n.nid * u.f2) % 1000, (n.nid * 11) % 1000, (n.nid * 7) % 1000, n.nid % 97]::smallint[]
+  FROM node n
+  JOIN mischungxl_nodes mn ON mn.nid = n.nid
+ CROSS JOIN (VALUES (2, 37, 53), (4, 61, 29)) AS u(uid, f1, f2)
+ WHERE n.status = 1;
 
 -- =============================================================================
 -- Teil C: Sequenzen hinter die höchsten IDs setzen

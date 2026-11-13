@@ -17,6 +17,8 @@ import static de.zero.ebox.db.legacy.Tables.VOCABULARY;
 import static org.jooq.impl.DSL.avg;
 import static org.jooq.impl.DSL.count;
 import static org.jooq.impl.DSL.any;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.max;
 import static org.jooq.impl.DSL.rowNumber;
 
@@ -253,6 +255,9 @@ public class SetLeser {
 				.from(NODEVOTE)
 				.leftJoin(USERS).on(USERS.UID.eq(NODEVOTE.UID))
 				.where(NODEVOTE.NID.eq(any(nids)))
+				// Drupal sortiert nicht; sein Plan (Hash-Join, users als Probe-Seite) liefert die Votes in der
+				// physischen Reihenfolge der Nutzer. Die gebündelte Abfrage hätte einen anderen Plan, deshalb ausdrücklich
+				.orderBy(NODEVOTE.NID, field(name("users", "ctid")))
 				.forEach(r -> {
 					if (r.value6() != null) {
 						listen.computeIfAbsent(r.value1(), k -> new ArrayList<>())
