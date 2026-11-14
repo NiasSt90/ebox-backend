@@ -82,6 +82,7 @@ Neue Endpunkte für Frontend und Android liegen vorerst unter `/js-api/mischungx
 * `GET js-api/mischungxl/playing` – „playing at the moment“: `[{timestamp, uid, name, caller, set}]` der gezählten Plays der letzten 120 min, neueste zuerst (`set` ist ein `Mxlnode`). Recht `access mischungxl`, sonst 403.
 * „Last good voted“ ist kein eigener Endpunkt: `GET js-api/mischungxl?votings=12&perpage=10` (Set-Liste nach erstem guten Vote; Zeitpunkt, Nutzer und Vote in `votes.firstgoodvote`).
 * Votes aller Nutzer stehen in `votes.all` jedes Sets.
+* `GET js-api/mischungxl/artists?s=<teil>` bzw. `?djid[]=…` – Artist-Suche für den Filter-Editor: `[{djid, nid, name}]` aktiver Artists, bei `s` höchstens 20 und Namensanfang zuerst; `djid` ist der Wert für `djs[]`. Recht `access mischungxl`, sonst 403.
 * `editfilter` mit `ersetzen=1` (nur ebox-backend, für den Filter-Editor): die Kriterien des gespeicherten Filters werden vollständig durch die übergebenen Parameter ersetzt statt überlagert; so lassen sich Werte entfernen. Ohne `ersetzen` wie Drupal.
 * `GET js-api/mischungxl/genres` – Begriffe der Vokabulare Genres und Tags für Filter (`genre[]`, `genreexclude[]`): `[{tid, vid, vocabulary: "genre"|"tag", name, parent, weight}]`, Genres vor Tags, je Vokabular nach Gewicht und Name; `parent` 0 = oberste Ebene. Recht `access mischungxl`, sonst 403.
 
