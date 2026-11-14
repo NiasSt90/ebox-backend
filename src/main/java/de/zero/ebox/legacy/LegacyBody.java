@@ -132,6 +132,11 @@ final class LegacyBody {
 				() -> contentType == null ? PhpQueryString.parse(body) : formularFelder(request));
 	}
 
+	/** Formularfelder eines Bodies: ohne Content-Type der rohe Body, sonst die von Tomcat gelesenen Felder. */
+	static PhpQueryString formular(@Nullable String body, @Nullable String contentType, HttpServletRequest request) {
+		return contentType == null ? PhpQueryString.parse(body) : formularFelder(request);
+	}
+
 	/**
 	 * Felder eines form-urlencoded Bodies. Tomcat hat den Body schon in die Request-Parameter gelesen
 	 * (die Token-Prüfung fragt {@code token} ab); Query-Parameter gehören nicht dazu. Ohne

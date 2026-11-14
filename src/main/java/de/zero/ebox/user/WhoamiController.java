@@ -29,6 +29,11 @@ class WhoamiController {
 		return new Antwort(nutzer.uid(), nutzer.name(), nutzer.rollen(), nutzer.anmeldeweg());
 	}
 
+	@ExceptionHandler(UngueltigesJwtException.class)
+	ResponseEntity<Map<String, String>> ungueltigesJwt(UngueltigesJwtException e) {
+		return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("fehler", e.getMessage()));
+	}
+
 	/** Wie Drupal: ungültiger Token → 403 (Antwortform der Legacy-API folgt in späteren Tickets). */
 	@ExceptionHandler(UngueltigerTokenException.class)
 	ResponseEntity<Map<String, String>> ungueltigerToken(UngueltigerTokenException e) {

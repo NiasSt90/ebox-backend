@@ -7,8 +7,9 @@ import java.util.Set;
 /**
  * Rollen im Sinne des Glossars (Nutzer, Uploader, Admin).
  *
- * <p>Bis zur Einführung von Keycloak (Auth-Strategie, Etappe 2) werden sie aus den Drupal-Rollen
- * abgeleitet, siehe {@link #ausDrupalRollen(Collection)}.
+ * <p>Bei Anmeldung über Session oder Token werden sie aus den Drupal-Rollen abgeleitet
+ * ({@link #ausDrupalRollen(Collection)}), bei Anmeldung per Keycloak-JWT aus dessen Realm-Rollen
+ * ({@link #ausKeycloakRollen(Collection)}).
  */
 public enum Rolle {
 
@@ -42,6 +43,29 @@ public enum Rolle {
 			switch (drupalRolle) {
 				case "mischungxl" -> rollen.add(NUTZER);
 				case "m-admin", "admin" -> {
+					rollen.add(ADMIN);
+					rollen.add(NUTZER);
+				}
+				default -> {
+					// keine Entsprechung
+				}
+			}
+		}
+		return Set.copyOf(rollen);
+	}
+
+	/**
+	 * Bildet Keycloak-Realm-Rollen ({@code realm_access.roles}) ab: {@code nutzer}, {@code uploader},
+	 * {@code admin}; Admin ist wie bei Drupal immer auch Nutzer. Andere Rollen (Default-Rollen von Keycloak)
+	 * werden ignoriert.
+	 */
+	public static Set<Rolle> ausKeycloakRollen(Collection<String> keycloakRollen) {
+		EnumSet<Rolle> rollen = EnumSet.noneOf(Rolle.class);
+		for (String rolle : keycloakRollen) {
+			switch (rolle) {
+				case "nutzer" -> rollen.add(NUTZER);
+				case "uploader" -> rollen.add(UPLOADER);
+				case "admin" -> {
 					rollen.add(ADMIN);
 					rollen.add(NUTZER);
 				}
