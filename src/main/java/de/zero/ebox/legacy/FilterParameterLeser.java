@@ -53,6 +53,14 @@ class FilterParameterLeser {
 	 * gespeicherte Wert, überschrieben vom expliziten Parameter ({@code RestFilterParams::getFromArgs}).
 	 */
 	Gelesen leseMitFilter(LegacyParameter p, AktuellerNutzer nutzer) {
+		return leseMitFilter(p, nutzer, false);
+	}
+
+	/**
+	 * @param ersetzen die Kriterien des gespeicherten Filters nicht übernehmen, nur die expliziten Parameter
+	 *        (Name und Preset-Flag fallen weiterhin auf den gespeicherten Filter zurück)
+	 */
+	Gelesen leseMitFilter(LegacyParameter p, AktuellerNutzer nutzer, boolean ersetzen) {
 		String suche = text(p, "s");
 		Long filterid = Php.alsGueltigeGanzzahl(p.roh("filterid"));
 		if (suche != null) {
@@ -70,7 +78,7 @@ class FilterParameterLeser {
 			gespeichert = gespeicherte.sichtbarer(nutzer.uid(), filterid)
 					.orElseThrow(() -> new IllegalArgumentException("Filter nicht gefunden oder fremd"));
 		}
-		Filterkriterien basis = gespeichert == null ? Filterkriterien.KEINE : gespeichert.kriterien();
+		Filterkriterien basis = gespeichert == null || ersetzen ? Filterkriterien.KEINE : gespeichert.kriterien();
 
 		List<Long> uploader = null;
 		boolean uploaderUngueltig = false;

@@ -150,14 +150,16 @@ class FilterController {
 	 * {@code POST js-api/mischungxl/editfilter}: ohne {@code filterid} neuen Filter anlegen, sonst ändern
 	 * ({@code FilterDAO::filter_edit}). Parameter wie beim Index; {@code filtername} ist Pflicht. Der gespeicherte
 	 * Filter wird geladen und von den Parametern überschrieben. Behoben: nur Admins setzen {@code is_preset};
-	 * keine roh verketteten Werte im SQL.
+	 * keine roh verketteten Werte im SQL. Neu (nur ebox-backend, für den Filter-Editor): {@code ersetzen=1}
+	 * ersetzt die Kriterien vollständig durch die übergebenen Parameter, damit sich Werte auch entfernen lassen.
 	 */
 	@PostMapping(path = { "/js-api/mischungxl/editfilter", "/js-api/mischungxl/editfilter.json" },
 			produces = MediaType.APPLICATION_JSON_VALUE)
 	Map<String, Object> editfilter(LegacyParameter parameter, AktuellerNutzer nutzer) {
 		parameter.pflicht("filtername");
 		AnonymVerbotenException.pruefe(nutzer);
-		FilterParameterLeser.Gelesen gelesen = leser.leseMitFilter(parameter, nutzer);
+		FilterParameterLeser.Gelesen gelesen = leser.leseMitFilter(parameter, nutzer,
+				Boolean.TRUE.equals(parameter.wahrheitswert("ersetzen")));
 		boolean admin = nutzer.hatRolle(Rolle.ADMIN);
 		Map<String, Object> antwort = new LinkedHashMap<>();
 		if (gelesen.uploaderUngueltig()) {
