@@ -28,6 +28,15 @@ ebox:
     # $base_url von Drupal (WEB_URL im Compose-Projekt); daraus folgt der Name des Session-Cookies.
     # live https://www.dj-junkies.de, test https://test.dj-junkies.de, lokal http://localhost:8080
     base-url: ${EBOX_DRUPAL_BASE_URL:http://localhost:8080}
+  keycloak:
+    # Issuer der Tokens; leer = ohne Keycloak (Bearer wird ignoriert, user/login antwortet 503).
+    # live https://auth.dj-junkies.de/realms/electrobox, test …/realms/electrobox-test, lokal http://localhost:8180/realms/electrobox
+    issuer: ${EBOX_KEYCLOAK_ISSUER:}
+    # Realm-URL für JWKS und Direct Grant aus Sicht von ebox-backend (edge-Netz: http://keycloak:8080/realms/<realm>); leer = issuer
+    intern-url: ${EBOX_KEYCLOAK_INTERN_URL:}
+    login-client-id: ebox-backend
+    # Secret des Clients ebox-backend (Direct Grant); lokal dev-login-secret
+    login-client-secret: ${EBOX_KEYCLOAK_LOGIN_SECRET:}
   legacy:
     # Anonyme Aufrufe der Legacy-API (wie Drupal). false, sobald die nginx-Logs keine anonymen Aufrufe mehr zeigen (E3/07).
     anonym-lesen: ${EBOX_LEGACY_ANONYM_LESEN:true}

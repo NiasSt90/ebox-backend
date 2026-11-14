@@ -10,13 +10,24 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /** Stellt {@link AktuellerNutzerErmittlung} mit dem Session-Cookie-Namen der Umgebung bereit und registriert den Argument-Resolver. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(DrupalProperties.class)
+@EnableConfigurationProperties({ DrupalProperties.class, KeycloakProperties.class })
 class NutzerWebConfiguration {
 
 	@Bean
-	AktuellerNutzerErmittlung aktuellerNutzerErmittlung(NutzerErkennung nutzerErkennung, DrupalProperties drupal) {
+	KeycloakJwtPruefung keycloakJwtPruefung(KeycloakProperties keycloak) {
+		return new KeycloakJwtPruefung(keycloak);
+	}
+
+	@Bean
+	KeycloakLogin keycloakLogin(KeycloakProperties keycloak, KeycloakJwtPruefung pruefung) {
+		return new KeycloakLogin(keycloak, pruefung);
+	}
+
+	@Bean
+	AktuellerNutzerErmittlung aktuellerNutzerErmittlung(NutzerErkennung nutzerErkennung, DrupalProperties drupal,
+			KeycloakJwtPruefung jwtPruefung) {
 		// beim Start auswerten, damit eine fehlende base-url sofort auffällt
-		return new AktuellerNutzerErmittlung(nutzerErkennung, drupal.effektiverSessionCookieName());
+		return new AktuellerNutzerErmittlung(nutzerErkennung, drupal.effektiverSessionCookieName(), jwtPruefung);
 	}
 
 	@Bean

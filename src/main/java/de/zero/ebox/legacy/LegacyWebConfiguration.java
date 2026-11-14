@@ -57,13 +57,19 @@ class LegacyWebConfiguration implements WebMvcConfigurer {
 			@Override
 			public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
 				AktuellerNutzer nutzer = nutzerErmittlung.ermittle(request);
-				if (!anonymLesen && nutzer.istAnonym()) {
+				if (!anonymLesen && nutzer.istAnonym() && !istLogin(request)) {
 					// Auth-Strategie, Zugriff verschärfen: anonym nur noch, solange der Schalter es erlaubt
 					throw new AnonymVerbotenException();
 				}
 				return true;
 			}
 		}).addPathPatterns(PFAD_PRAEFIX + "**");
+	}
+
+	/** Der Login ist der eine Aufruf, der anonym bleiben muss. */
+	private static boolean istLogin(HttpServletRequest request) {
+		String pfad = request.getRequestURI().substring(request.getContextPath().length());
+		return pfad.equals(PFAD_PRAEFIX + "user/login") || pfad.equals(PFAD_PRAEFIX + "user/login.json");
 	}
 
 	@Override

@@ -6,12 +6,15 @@ import static de.zero.ebox.db.legacy.Tables.TOKENAUTH_TOKENS;
 import static de.zero.ebox.db.legacy.Tables.USERS;
 import static de.zero.ebox.db.legacy.Tables.USERS_ROLES;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.jooq.DSLContext;
 import org.jooq.Record2;
 import org.jspecify.annotations.Nullable;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 
 /**
@@ -28,6 +31,7 @@ import org.springframework.stereotype.Service;
  * {@code access tokenauth} hat. Sonst Abbruch mit 403 → {@link UngueltigerTokenException}.</li>
  * <li>Sonst anonym.</li>
  * </ol>
+ * Ein Keycloak-JWT ({@link #ausJwt(Jwt)}) gilt vor beidem; Drupal kennt es nicht (Auth-Etappe 3).
  */
 @Service
 public class NutzerErkennung {
@@ -93,6 +97,36 @@ public class NutzerErkennung {
 				.where(USERS_ROLES.UID.eq(nutzer.value1()))
 				.fetch(ROLE.NAME);
 		return new AktuellerNutzer(nutzer.value1(), nutzer.value2(), Rolle.ausDrupalRollen(drupalRollen), anmeldeweg);
+	}
+
+	/**
+	 * Nutzer zu einem geprüften Keycloak-JWT: uid aus dem Claim {@code uid}, Name und Status aus Drupal (das
+	 * Konto muss aktiv sein), Rollen aus {@code realm_access.roles}.
+	 *
+	 * @throws UngueltigesJwtException ohne {@code uid} oder ohne aktives Drupal-Konto
+	 */
+	public AktuellerNutzer ausJwt(Jwt jwt) {
+		Object claim = jwt.getClaims().get("uid");
+		int uid;
+		try {
+			uid = claim instanceof Number zahl ? zahl.intValue() : Integer.parseInt(String.valueOf(claim));
+		}
+		catch (NumberFormatException e) {
+			throw new UngueltigesJwtException("kein Claim uid");
+		}
+		String name = dsl.select(USERS.NAME).from(USERS)
+				.where(USERS.UID.eq(uid)).and(USERS.UID.gt(0)).and(USERS.STATUS.eq((short) 1))
+				.fetchOptional(USERS.NAME)
+				.orElseThrow(() -> new UngueltigesJwtException("kein aktives Drupal-Konto"));
+		return new AktuellerNutzer(uid, name, Rolle.ausKeycloakRollen(realmRollen(jwt)), Anmeldeweg.JWT);
+	}
+
+	private static List<String> realmRollen(Jwt jwt) {
+		Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
+		if (realmAccess != null && realmAccess.get("roles") instanceof Collection<?> rollen) {
+			return rollen.stream().map(String::valueOf).toList();
+		}
+		return List.of();
 	}
 
 	/** Entspricht {@code user_access('access tokenauth', $account)} in Drupal 6. */

@@ -40,6 +40,44 @@ public record DrupalProperties(String baseUrl, @Nullable String cookieDomain, @N
 		return "SESS" + md5Hex(sessionName());
 	}
 
+	/**
+	 * Domain des Session-Cookies wie {@code session.cookie_domain} aus {@code conf_init()}: {@code $cookie_domain}
+	 * bzw. der Host ohne führende Punkte, {@code www.} und Port; gesetzt nur, wenn er mindestens zwei Punkte hat
+	 * und keine IP ist. Drupal nimmt den Host des Requests, hier steht dafür der Host von {@link #baseUrl()}
+	 * (nginx leitet nur diesen Host weiter). Ohne führenden Punkt (RFC 6265, gleiche Wirkung).
+	 * Beispiel: {@code https://www.dj-junkies.de} → {@code dj-junkies.de}; {@code http://localhost:8080} → keine.
+	 */
+	public @Nullable String sessionCookieDomain() {
+		String domain;
+		if (cookieDomain != null && !cookieDomain.isEmpty()) {
+			domain = cookieDomain;
+		}
+		else {
+			String host = sessionName();
+			int pfad = host.indexOf('/');
+			host = pfad < 0 ? host : host.substring(0, pfad);
+			while (host.startsWith(".")) {
+				host = host.substring(1);
+			}
+			if (host.startsWith("www.")) {
+				host = host.substring(4);
+			}
+			int port = host.indexOf(':');
+			domain = "." + (port < 0 ? host : host.substring(0, port));
+		}
+		boolean genugPunkte = domain.split("\\.", -1).length > 2;
+		boolean ip = domain.replace(".", "").chars().allMatch(Character::isDigit);
+		if (!genugPunkte || ip) {
+			return null;
+		}
+		return domain.startsWith(".") ? domain.substring(1) : domain;
+	}
+
+	/** Drupal läuft über https; das Session-Cookie bekommt dann {@code Secure}. */
+	public boolean https() {
+		return baseUrl != null && baseUrl.startsWith("https://");
+	}
+
 	private String sessionName() {
 		if (cookieDomain != null && !cookieDomain.isEmpty()) {
 			return cookieDomain;

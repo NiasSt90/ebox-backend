@@ -2,6 +2,7 @@ package de.zero.ebox.legacy;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -9,7 +10,9 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import de.zero.ebox.user.KeycloakNichtErreichbarException;
 import de.zero.ebox.user.UngueltigerTokenException;
+import de.zero.ebox.user.UngueltigesJwtException;
 
 /**
  * Fehlerantworten wie Drupals Services-Server (Vertrag, Abschnitt 2.3). Verglichen wird laut
@@ -30,6 +33,21 @@ class LegacyFehlerBehandlung {
 	@ExceptionHandler(AnonymVerbotenException.class)
 	ResponseEntity<Void> anonym(AnonymVerbotenException e) {
 		return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	}
+
+	/** Bearer-Token ungültig (gibt es bei Drupal nicht): 401 wie bei OAuth2-Ressourcenservern. */
+	@ExceptionHandler(UngueltigesJwtException.class)
+	ResponseEntity<Void> ungueltigesJwt(UngueltigesJwtException e) {
+		log.info("{}", e.getMessage());
+		return ResponseEntity.status(HttpStatus.UNAUTHORIZED).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"")
+				.build();
+	}
+
+	/** Keycloak nicht erreichbar oder falsch angebunden: Login nicht prüfbar. */
+	@ExceptionHandler(KeycloakNichtErreichbarException.class)
+	ResponseEntity<Object[]> keycloakFehlt(KeycloakNichtErreichbarException e) {
+		log.error("Login nicht möglich: {}", e.getMessage(), e.getCause());
+		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new Object[] { null });
 	}
 
 	/** tokenauth: {@code drupal_access_denied()} – 403 mit HTML-Seite. */
