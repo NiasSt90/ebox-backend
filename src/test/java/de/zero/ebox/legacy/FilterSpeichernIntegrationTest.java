@@ -52,6 +52,10 @@ class FilterSpeichernIntegrationTest {
 		Map<String, Object> geaendert = post("editfilter?filterid=" + filterid + "&filtername=Neu&token=devtokennutzer");
 		assertThat((Map<String, Object>) geaendert.get("filter")).containsEntry("filtername", "Neu").containsEntry("notheard", true);
 
+		Map<String, Object> ersetzt = post("editfilter?filterid=" + filterid + "&filtername=Neu&ersetzen=1&s=deep&token=devtokennutzer");
+		assertThat((Map<String, Object>) ersetzt.get("filter")).as("ersetzen: alte Kriterien weg")
+				.containsEntry("s", "deep").containsEntry("notheard", null).containsEntry("genre", null).containsEntry("djs", null);
+
 		assertThat(post("deletefilter?filterid=" + filterid + "&token=devtokenmadmin")).as("fremd: Drupal 500").isNull();
 		assertThat(post("deletefilter?filterid=1&token=devtokennutzer")).containsEntry("successful", false);
 		assertThat(post("deletefilter?filterid=" + filterid + "&token=devtokennutzer")).containsEntry("successful", true);
