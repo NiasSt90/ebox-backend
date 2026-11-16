@@ -25,6 +25,7 @@
 		<jib-maven-plugin.version>3.5.2</jib-maven-plugin.version>
 		<postgres.image>postgres:17.5</postgres.image>
 		<shedlock.version>7.10.1</shedlock.version>
+		<jaudiotagger.version>3.0.1</jaudiotagger.version>
 	</properties>
 
 	<dependencies>
@@ -57,6 +58,12 @@
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
+		</dependency>
+		<!-- Track-Scan: Dauer/Bitrate (mp3, m4a, flac, wav) lesen, ID3 schreiben (E6) -->
+		<dependency>
+			<groupId>net.jthink</groupId>
+			<artifactId>jaudiotagger</artifactId>
+			<version>${jaudiotagger.version}</version>
 		</dependency>
 		<!-- Hintergrundjobs: je Umgebung nur auf einer Instanz (Tabelle ebox.shedlock) -->
 		<dependency>

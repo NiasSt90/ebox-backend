@@ -67,6 +67,8 @@ logging:
     # Der jOOQ-LoggerListener schreibt auf DEBUG SQL mit Bind-Werten und Ergebniszeilen (Tokens!).
     # Bleibt auch bei globalem DEBUG aus; Masken im Log greifen zusätzlich (logback-spring.xml).
     org.jooq.tools.LoggerListener: info
+    # jaudiotagger meldet jeden gelesenen Frame auf INFO
+    org.jaudiotagger: warn
 
 management:
   endpoints:
