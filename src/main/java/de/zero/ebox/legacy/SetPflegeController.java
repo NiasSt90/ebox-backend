@@ -309,17 +309,55 @@ class SetPflegeController {
 		return Optional.of(verboten());
 	}
 
+	/**
+	 * {@code GET js-api/mischungxl/setpflege?nid=} (Eigentümer, Admin): das Set mit dem Block {@code pflege} – der Stand
+	 * für den Bearbeiten-Dialog, den {@code Mxlnode} nicht enthält.
+	 */
+	@GetMapping(path = { "/js-api/mischungxl/setpflege", "/js-api/mischungxl/setpflege.json" },
+			produces = MediaType.APPLICATION_JSON_VALUE)
+	ResponseEntity<Object> pflegezustand(LegacyParameter parameter, AktuellerNutzer nutzer) {
+		int nid = (int) Php.alsInt(parameter.pflicht("nid"));
+		AnonymVerbotenException.pruefe(nutzer);
+		Optional<ResponseEntity<Object>> fehler = pruefeEigentum(nutzer, nid);
+		if (fehler.isPresent()) {
+			return fehler.get();
+		}
+		return ResponseEntity.ok(set(nid, nutzer));
+	}
+
+	/** {@code Mxlnode} plus {@code pflege} (nur in den Antworten dieser neuen Endpunkte, nicht in getnodes). */
 	private Map<String, @Nullable Object> set(int nid, AktuellerNutzer nutzer) {
-		SetLesedaten daten = abbildung.lade(List.of(nid), nutzer).get(nid);
-		return daten == null ? abbildung.leer() : abbildung.abbilden(daten);
+		List<Map<String, @Nullable Object>> sets = sets(List.of(nid), nutzer);
+		return sets.isEmpty() ? abbildung.leer() : sets.getFirst();
 	}
 
 	private List<Map<String, @Nullable Object>> sets(List<Integer> nids, AktuellerNutzer nutzer) {
 		Map<Integer, SetLesedaten> daten = abbildung.lade(nids, nutzer);
+		Map<Integer, Map<String, Object>> pflege = new LinkedHashMap<>();
+		if (!nids.isEmpty()) {
+			dsl.resultQuery("""
+					SELECT mn.nid, n.status, coalesce(h.unfertig, false) AS unfertig, h.herkunft,
+					       mn.artistdetection_disabled = 1 AS artistdetection_disabled, mn.taxonomy_by_dj, mn.fulltitle
+					  FROM mischungxl_nodes mn JOIN node n ON n.nid = mn.nid
+					  LEFT JOIN ebox.set_herkunft h ON h.nid = mn.nid
+					 WHERE mn.nid = ANY(?)""", (Object) nids.toArray(Integer[]::new)).forEach(r -> {
+				Map<String, Object> p = new LinkedHashMap<>();
+				boolean unfertig = Boolean.TRUE.equals(r.get("unfertig", Boolean.class));
+				p.put("unfertig", unfertig);
+				p.put("deaktiviert", r.get("status", Integer.class) == 0 && !unfertig);
+				p.put("herkunft", r.get("herkunft", String.class));
+				p.put("artistdetection_disabled", Boolean.TRUE.equals(r.get("artistdetection_disabled", Boolean.class)));
+				p.put("taxonomy_by_dj", Boolean.TRUE.equals(r.get("taxonomy_by_dj", Boolean.class)));
+				p.put("fulltitle", r.get("fulltitle", String.class));
+				pflege.put(r.get("nid", Integer.class), p);
+			});
+		}
 		List<Map<String, @Nullable Object>> sets = new ArrayList<>();
 		for (int nid : nids) {
 			if (daten.containsKey(nid)) {
-				sets.add(abbildung.abbilden(daten.get(nid)));
+				Map<String, @Nullable Object> set = new LinkedHashMap<>(abbildung.abbilden(daten.get(nid)));
+				set.put("pflege", pflege.get(nid));
+				sets.add(set);
 			}
 		}
 		return sets;

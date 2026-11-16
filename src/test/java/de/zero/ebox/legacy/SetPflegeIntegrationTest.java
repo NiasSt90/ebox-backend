@@ -112,6 +112,11 @@ class SetPflegeIntegrationTest {
 		assertThat(set.path("title").asString()).isEqualTo("quarzwerk - werkhalle live");
 		assertThat(herkunft.herkunft(nid)).contains(SetHerkunft.Herkunft.UPLOAD);
 		assertThat(herkunft.unfertig(nid)).isTrue();
+		assertThat(set.path("pflege").path("unfertig").asBoolean()).isTrue();
+		assertThat(set.path("pflege").path("deaktiviert").asBoolean()).isFalse();
+		assertThat(set.path("pflege").path("taxonomy_by_dj").asBoolean()).isTrue();
+		assertThat(json(get("/js-api/mischungxl/setpflege?nid=2013", uploader)).path("pflege").path("herkunft").isNull()).isTrue();
+		assertThat(get("/js-api/mischungxl/setpflege?nid=2001", uploader).getStatusCode().value()).isEqualTo(403);
 
 		JsonNode leer = json(post("/js-api/mischungxl/trackscan?nid=" + nid, uploader, null));
 		assertThat(leer.path("tracks").asInt()).isZero();
