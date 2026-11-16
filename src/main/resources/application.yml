@@ -61,6 +61,11 @@ ebox:
       # Block C (Score-Neuaufbau). Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=C abgibt.
       enabled: ${EBOX_JOBS_SCORE_ENABLED:false}
       cron: ${EBOX_JOBS_SCORE_CRON:0 0 * * * *}
+    setaufbereitung:
+      # Block A (Set-Aufbereitung, Artist-Bereinigung), jede Minute. Nur einschalten, wenn Drupal ihn per
+      # MXL_JOBS_DISABLED=A abgibt – gleichzeitig mit den S6a-Routen (E6/10).
+      enabled: ${EBOX_JOBS_SETAUFBEREITUNG_ENABLED:false}
+      cron: ${EBOX_JOBS_SETAUFBEREITUNG_CRON:30 * * * * *}
 
 logging:
   level:

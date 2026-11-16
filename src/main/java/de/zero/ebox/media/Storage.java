@@ -173,6 +173,23 @@ public class Storage {
 		}
 	}
 
+	/**
+	 * Löscht das ganze Verzeichnis in {@code root} (Drupals {@code FileDao::rmr} beim Löschen eines Artists); im Fallback
+	 * bleibt alles.
+	 */
+	public void verzeichnisLoeschen(Bereich bereich, int nid) {
+		Path verzeichnis = verzeichnis(root, bereich, nid);
+		if (!Files.isDirectory(verzeichnis, LinkOption.NOFOLLOW_LINKS)) {
+			return;
+		}
+		try {
+			loeschenRekursiv(verzeichnis);
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
 	/** true, wenn das Verzeichnis nur im read-only Fallback liegt (Speicher-Cleanup löscht dort nichts). */
 	public boolean nurImFallback(Bereich bereich, int nid) {
 		return fallback != null && !Files.isDirectory(verzeichnis(root, bereich, nid), LinkOption.NOFOLLOW_LINKS)
