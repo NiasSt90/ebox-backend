@@ -23,6 +23,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 
 import de.zero.ebox.SeededLegacyDatabaseTestConfiguration;
+import de.zero.ebox.set.SetHerkunft;
+import de.zero.ebox.set.SetHerkunft.Herkunft;
 
 /** Endpunkte des Umschalt-Schritts S1 gegen den Seed (aktive Sets 2001–2019, 2020 deaktiviert). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -37,6 +39,9 @@ class SetDatenEndpunkteIntegrationTest {
 
 	@Autowired
 	DSLContext dsl;
+
+	@Autowired
+	SetHerkunft herkunft;
 
 	RestClient client;
 
@@ -103,6 +108,27 @@ class SetDatenEndpunkteIntegrationTest {
 		}
 		assertThat(client.post().uri("/js-api/mischungxl/modifiedsets").retrieve().toEntity(String.class).getStatusCode())
 				.isEqualTo(HttpStatus.UNAUTHORIZED);
+	}
+
+	@Test
+	void modifiedsetsOhneUnfertigeSets() {
+		long jetzt = System.currentTimeMillis() / 1000;
+		dsl.update(NODE).set(NODE.CHANGED, (int) jetzt).where(NODE.NID.in(2002, 2020)).execute();
+		herkunft.anlegen(2020, Herkunft.UPLOAD, true);
+		try {
+			String seit = "since=" + (jetzt - 60) + "&token=devtokennutzer";
+			assertThat(modified("modifiedsets", seit)).as("2020 ist unfertig, nicht deaktiviert").containsExactly(2002);
+			assertThat(herkunft.unfertig(2020)).isTrue();
+			herkunft.veroeffentlicht(2020);
+			assertThat(herkunft.unfertig(2020)).isFalse();
+			assertThat(herkunft.herkunft(2020)).contains(Herkunft.UPLOAD);
+			assertThat(herkunft.herkunft(2002)).isEmpty();
+			assertThat(modified("modifiedsets", seit)).containsExactlyInAnyOrder(2002, 2020);
+		}
+		finally {
+			dsl.query("DELETE FROM ebox.set_herkunft WHERE nid = 2020").execute();
+			dsl.update(NODE).set(NODE.CHANGED, NODE.CREATED.plus(120)).where(NODE.NID.in(2002, 2020)).execute();
+		}
 	}
 
 	@Test

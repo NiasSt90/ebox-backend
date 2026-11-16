@@ -52,12 +52,13 @@ public class SetAenderungen {
 	 * @param uid Nutzer der Bookmarks
 	 * @param playsBis Plays zählen nur bis hierhin (jetzt minus Mindestpause)
 	 * @param nurAktive nur aktive Sets (Drupal: bei {@code since == 0}); sonst auch deaktivierte – so
-	 *        erfahren Clients von Deaktivierungen
+	 *        erfahren Clients von Deaktivierungen –, aber nie unfertige
 	 * @return nids, Reihenfolge undefiniert
 	 */
 	@Transactional(readOnly = true)
 	public List<Integer> geaendertSeit(long seit, int uid, long playsBis, boolean nurAktive) {
-		String sql = GEAENDERT + (nurAktive ? " WHERE la.status = 1" : "");
+		// unfertige Sets (status 0, noch nie sichtbar) gelten nicht als deaktiviert: Clients erfahren nichts von ihnen
+		String sql = GEAENDERT + (nurAktive ? " WHERE la.status = 1" : " WHERE " + SetHerkunft.nichtUnfertig("la.nid"));
 		return dsl.resultQuery(sql, seit, seit, playsBis, seit, uid).fetch(0, Integer.class);
 	}
 
