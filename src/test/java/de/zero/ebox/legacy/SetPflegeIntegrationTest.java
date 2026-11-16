@@ -51,6 +51,7 @@ class SetPflegeIntegrationTest {
 	static void konfiguration(DynamicPropertyRegistry registry) {
 		registry.add("ebox.keycloak.issuer", KEYCLOAK::issuer);
 		registry.add("ebox.storage.root", STORAGE::toString);
+		registry.add("ebox.upload.max-groesse", () -> "100KB");
 	}
 
 	@Autowired
@@ -192,6 +193,42 @@ class SetPflegeIntegrationTest {
 		assertThat(ohneRecht.getStatusCode().value()).isEqualTo(401);
 		assertThat(ohneRecht.getBody()).isEqualTo("[null]");
 		assertThat(json(post("/js-api/mischungxl/forcemp3info?nid=2002", admin, null)).path("nid").asString()).isEqualTo("2002");
+	}
+
+	@Test
+	void uploadWieImDialog() throws IOException {
+		int nid = json(post("/js-api/mischungxl/setanlegen", uploader, "{\"title\":\"Tide Machine - Upload Test\"}"))
+				.path("nid").asInt();
+
+		ResponseEntity<String> hochgeladen = upload(nid, "C:\\Musik\\..\\Teil 1.mp3", "/audio/vbr.mp3", uploader);
+		assertThat(hochgeladen.getStatusCode().value()).isEqualTo(200);
+		assertThat(json(hochgeladen).path("datei").asString()).isEqualTo("Teil 1.mp3");
+		assertThat(json(hochgeladen).path("groesse").asLong()).isEqualTo(48908);
+		assertThat(STORAGE.resolve("nodes/" + nid + "/Teil 1.mp3")).exists();
+		assertThat(upload(nid, "Teil 1.mp3", "/audio/vbr.mp3", uploader).getStatusCode().value()).as("ersetzen").isEqualTo(200);
+
+		assertThat(upload(nid, "bild.jpg", "/audio/vbr.mp3", uploader).getStatusCode().value()).isEqualTo(406);
+		assertThat(upload(nid, "gross.mp3", "/audio/cbr128.mp3", uploader).getStatusCode().value()).as("über 100 KB")
+				.isEqualTo(413);
+		assertThat(upload(2001, "fremd.mp3", "/audio/vbr.mp3", uploader).getStatusCode().value()).isEqualTo(403);
+		try (var dateien = Files.list(STORAGE.resolve("nodes/" + nid))) {
+			assertThat(dateien.map(p -> p.getFileName().toString())).as("keine Reste").containsExactly("Teil 1.mp3");
+		}
+
+		JsonNode scan = json(post("/js-api/mischungxl/trackscan?nid=" + nid, uploader, null));
+		assertThat(scan.path("tracks").asInt()).isEqualTo(1);
+		assertThat(scan.path("set").path("status").asString()).isEqualTo("1");
+	}
+
+	private ResponseEntity<String> upload(int nid, String datei, String ressource, String jwt) throws IOException {
+		byte[] daten;
+		try (InputStream in = getClass().getResourceAsStream(ressource)) {
+			daten = in.readAllBytes();
+		}
+		return client.post().uri(u -> u.path("/js-api/mischungxl/upload").queryParam("nid", nid).queryParam("datei", datei)
+						.build())
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt).contentType(MediaType.APPLICATION_OCTET_STREAM)
+				.body(daten).retrieve().toEntity(String.class);
 	}
 
 	private ResponseEntity<String> post(String pfad, String jwt, String body) {

@@ -2,6 +2,7 @@ package de.zero.ebox.legacy;
 
 import static de.zero.ebox.db.legacy.Tables.NODE;
 
+import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -13,6 +14,8 @@ import java.util.Optional;
 import org.jooq.DSLContext;
 import org.jooq.Record2;
 import org.jspecify.annotations.Nullable;
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +24,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import de.zero.ebox.media.Storage;
+import de.zero.ebox.media.Upload;
 import de.zero.ebox.set.SetHerkunft;
 import de.zero.ebox.set.SetHerkunft.Herkunft;
 import de.zero.ebox.set.SetLesedaten;
@@ -65,8 +70,14 @@ class SetPflegeController {
 
 	private final JsonMapper mapper;
 
+	private final Upload upload;
+
+	private final Storage storage;
+
 	SetPflegeController(SetSchreiber schreiber, SetHerkunft herkunft, TrackScan scan, MxlnodeAbbildung abbildung,
-			DrupalNodeObjekt nodeObjekt, DSLContext dsl, JsonMapper mapper) {
+			DrupalNodeObjekt nodeObjekt, DSLContext dsl, JsonMapper mapper, Upload upload, Storage storage) {
+		this.upload = upload;
+		this.storage = storage;
 		this.schreiber = schreiber;
 		this.herkunft = herkunft;
 		this.scan = scan;
@@ -189,6 +200,37 @@ class SetPflegeController {
 		antwort.put("probleme", ergebnis.probleme());
 		antwort.put("set", set(nid, nutzer));
 		return ResponseEntity.ok(antwort);
+	}
+
+	/**
+	 * {@code POST js-api/mischungxl/upload?nid=&datei=<Dateiname>}, Body = die Datei (roh, z. B.
+	 * {@code application/octet-stream}; der Browser zeigt den Fortschritt über {@code xhr.upload}). Eigentümer oder Admin,
+	 * höchstens {@code ebox.upload.max-groesse}. Danach {@code trackscan} aufrufen (nach der letzten Datei).
+	 * Antwort {@code {datei, groesse}}; 406 bei falscher Endung, 413 zu groß.
+	 */
+	@PostMapping(path = { "/js-api/mischungxl/upload", "/js-api/mischungxl/upload.json" },
+			produces = MediaType.APPLICATION_JSON_VALUE)
+	ResponseEntity<Object> upload(LegacyParameter parameter, AktuellerNutzer nutzer, HttpServletRequest request)
+			throws IOException {
+		int nid = (int) Php.alsInt(parameter.pflicht("nid"));
+		String datei = parameter.pflicht("datei");
+		AnonymVerbotenException.pruefe(nutzer);
+		Optional<ResponseEntity<Object>> fehler = pruefeEigentum(nutzer, nid);
+		if (fehler.isPresent()) {
+			return fehler.get();
+		}
+		try {
+			String name = upload.annehmen(nid, datei, request.getContentLengthLong(), request.getInputStream());
+			Map<String, Object> antwort = new LinkedHashMap<>();
+			antwort.put("datei", name);
+			antwort.put("groesse", java.nio.file.Files.size(storage.verzeichnisZumLesen(Storage.Bereich.SET, nid)
+					.orElseThrow().resolve(name)));
+			return ResponseEntity.ok(antwort);
+		}
+		catch (Upload.AbgelehntException e) {
+			return e.zuGross() ? ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of("form_errors", Map.of("datei", e.getMessage())))
+					: formFehler("datei", e.getMessage());
+		}
 	}
 
 	/** {@code GET js-api/mischungxl/meinesets}: eigene Sets aller Status (auch unfertige), neueste zuerst. */
