@@ -80,6 +80,11 @@ public class SetAufbereitung {
 		this.properties = properties;
 	}
 
+	/** Zeitzone des Aufnahmedatums. */
+	public java.time.ZoneId zeitzone() {
+		return properties.zeitzone();
+	}
+
 	/**
 	 * @throws UnbekannterArtistException wenn ein angegebener Artist-Name zu keinem oder mehreren Artists passt
 	 */
