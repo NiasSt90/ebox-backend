@@ -60,13 +60,18 @@ public class ArtistAnlage {
 		if (PhpText.strlen(name) < 4 && !KURZ_ERLAUBT.contains(name)) {
 			return Optional.of("Name muss mindestens 4 Zeichen lang sein");
 		}
-		if (!NAME_GUT.matcher(PhpText.alsBytes(name)).matches()) {
+		if (!zulaessigeZeichen(name)) {
 			return Optional.of("Name enthält unzulässige Zeichen");
 		}
 		if (!artistsMitName(name).isEmpty()) {
 			return Optional.of("Artist mit diesem Namen oder Alias existiert bereits");
 		}
 		return Optional.empty();
+	}
+
+	/** {@code REGEX_ARTISTNAME_GOOD}: sonst löscht die Artist-Bereinigung den Artist wieder. */
+	public static boolean zulaessigeZeichen(String name) {
+		return NAME_GUT.matcher(PhpText.alsBytes(name)).matches();
 	}
 
 	/** nids der Artists mit diesem Namen oder Alias, ohne Groß/Klein ({@code ArtistDao::get_artist_by_name}). */
@@ -80,19 +85,19 @@ public class ArtistAnlage {
 	}
 
 	/**
-	 * Neuer Artist (uid 0 wie bei Drupal-Automatik), Name klein geschrieben.
+	 * Neuer Artist, Name klein geschrieben; {@code uid} 0 bei der Automatik (wie Drupal), sonst wer ihn anlegt.
 	 *
 	 * @return nid, leer wenn der Name nicht zulässig ist
 	 */
 	@Transactional(propagation = Propagation.MANDATORY)
-	public Optional<Integer> anlegen(String name, int jetzt) {
+	public Optional<Integer> anlegen(String name, int uid, int jetzt) {
 		Optional<String> grund = namePruefen(name);
 		if (grund.isPresent()) {
 			log.info("Artist nicht angelegt: {}", grund.get());
 			return Optional.empty();
 		}
 		String titel = PhpText.klein(name);
-		int nid = nodes.anlegen(DrupalNodes.Typ.ARTIST, titel, 0, 1, jetzt);
+		int nid = nodes.anlegen(DrupalNodes.Typ.ARTIST, titel, uid, 1, jetzt);
 		dsl.insertInto(MISCHUNGXL_ARTIST_NODES)
 				.set(MISCHUNGXL_ARTIST_NODES.NID, nid).set(MISCHUNGXL_ARTIST_NODES.NAME, titel)
 				.set(MISCHUNGXL_ARTIST_NODES.ALIASES, new String[0]).set(MISCHUNGXL_ARTIST_NODES.COUNTRY, "")

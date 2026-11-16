@@ -136,7 +136,7 @@ public class SetAufbereitung {
 						continue;
 					}
 					switch (lastFm.gibtEs(name)) {
-						case GEFUNDEN -> artistAnlage.anlegen(name, (int) jetzt.getEpochSecond()).ifPresent(neueArtists::add);
+						case GEFUNDEN -> artistAnlage.anlegen(name, 0, (int) jetzt.getEpochSecond()).ifPresent(neueArtists::add);
 						case NICHT_ERREICHBAR -> offen = true;
 						case NICHT_GEFUNDEN -> {
 						}
