@@ -66,6 +66,10 @@ ebox:
       # MXL_JOBS_DISABLED=A abgibt – gleichzeitig mit den S6a-Routen (E6/10).
       enabled: ${EBOX_JOBS_SETAUFBEREITUNG_ENABLED:false}
       cron: ${EBOX_JOBS_SETAUFBEREITUNG_CRON:30 * * * * *}
+    artistabgleich:
+      # Block B (Last.fm/Deezer), jede Minute. Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=B abgibt (S6b, E6/18).
+      enabled: ${EBOX_JOBS_ARTISTABGLEICH_ENABLED:false}
+      cron: ${EBOX_JOBS_ARTISTABGLEICH_CRON:15 * * * * *}
 
 logging:
   level:

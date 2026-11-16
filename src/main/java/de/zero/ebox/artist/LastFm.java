@@ -3,6 +3,7 @@ package de.zero.ebox.artist;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -110,6 +111,66 @@ public class LastFm {
 		}
 		JsonNode artist = antwort.path("artist");
 		return artist.isObject() ? Optional.of(artist) : Optional.empty();
+	}
+
+	/**
+	 * {@code artist.getsimilar}.
+	 *
+	 * @return die Liste {@code similarartists.artist}
+	 * @throws LastFmNichtErreichbarException bei Störung oder wenn die Antwort keine Liste enthält
+	 */
+	public JsonNode aehnliche(String name) {
+		URI uri = UriComponentsBuilder.fromUriString(properties.url()).queryParam("method", "artist.getsimilar")
+				.queryParam("artist", name).queryParam("api_key", properties.apiKey()).queryParam("format", "json")
+				.encode().build().toUri();
+		JsonNode antwort;
+		try {
+			antwort = client.get().uri(uri).retrieve().body(JsonNode.class);
+		}
+		catch (RestClientException e) {
+			throw new LastFmNichtErreichbarException(e.getClass().getSimpleName(), e);
+		}
+		JsonNode liste = antwort == null ? null : antwort.path("similarartists").path("artist");
+		if (liste == null || !liste.isArray()) {
+			throw new LastFmNichtErreichbarException("keine ähnlichen Artists in der Antwort");
+		}
+		return liste;
+	}
+
+	/** Gibt es einen API-Key? Ohne ihn läuft kein Abgleich. */
+	public boolean eingerichtet() {
+		return !properties.apiKey().isBlank();
+	}
+
+	/**
+	 * Wie {@code get_lastfmdata}: alle Namen nacheinander; der erste brauchbare Treffer, dessen Name einem der Namen zu
+	 * mehr als 70 % ähnlich ist.
+	 *
+	 * @return Artist-Info, leer wenn keiner passt
+	 * @throws LastFmNichtErreichbarException wenn Last.fm gestört ist
+	 */
+	public Optional<JsonNode> passendeInfo(List<String> namen) {
+		LastFmNichtErreichbarException stoerung = null;
+		for (String name : namen) {
+			try {
+				Optional<JsonNode> info = artistInfo(name);
+				if (info.isPresent() && brauchbar(info.get())) {
+					String gefunden = PhpText.klein(info.get().path("name").asString(""));
+					for (String n : namen) {
+						if (aehnlichkeitProzent(gefunden, PhpText.klein(n)) > 70) {
+							return info;
+						}
+					}
+				}
+			}
+			catch (LastFmNichtErreichbarException e) {
+				stoerung = e;
+			}
+		}
+		if (stoerung != null) {
+			throw stoerung;
+		}
+		return Optional.empty();
 	}
 
 	/** {@code validate_lastfm_raw_data}: Bild, Bio oder ähnliche Artists. */
