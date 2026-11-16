@@ -45,6 +45,11 @@ ebox:
   media:
     # Secret für signierte Download-URLs (/media/…), = MEDIA_SECRET_<ENV> der edge-.env; lokal dev-media-secret
     secret: ${EBOX_MEDIA_SECRET:}
+  storage:
+    # Storage-Wurzel mit nodes/ und artistnodes/ (Track-Scan, Upload, Artist-Bilder ab E6); hier wird geschrieben
+    root: ${EBOX_STORAGE_ROOT:/var/www/storage/mischungxl}
+    # nur test: Live-Storage read-only; gelesen wird erst root (Überlagerung), dann dieses
+    readonly-fallback: ${EBOX_STORAGE_READONLY_FALLBACK:}
   jobs:
     score:
       # Block C (Score-Neuaufbau). Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=C abgibt.
