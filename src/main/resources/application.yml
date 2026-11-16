@@ -50,6 +50,12 @@ ebox:
     root: ${EBOX_STORAGE_ROOT:/var/www/storage/mischungxl}
     # nur test: Live-Storage read-only; gelesen wird erst root (Überlagerung), dann dieses
     readonly-fallback: ${EBOX_STORAGE_READONLY_FALLBACK:}
+  sets:
+    # Zeitzone des Aufnahmedatums (Mitternacht), wie Drupal
+    zeitzone: ${EBOX_SETS_ZEITZONE:Europe/Berlin}
+  lastfm:
+    # API-Key für Last.fm (neue Artists beim Anlegen erkennen, Artist-Abgleich); leer = ohne Last.fm
+    api-key: ${EBOX_LASTFM_API_KEY:}
   jobs:
     score:
       # Block C (Score-Neuaufbau). Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=C abgibt.
