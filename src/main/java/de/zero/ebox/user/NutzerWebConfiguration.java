@@ -2,6 +2,7 @@ package de.zero.ebox.user;
 
 import java.util.List;
 
+import org.jooq.DSLContext;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,8 +20,8 @@ class NutzerWebConfiguration {
 	}
 
 	@Bean
-	KeycloakLogin keycloakLogin(KeycloakProperties keycloak, KeycloakJwtPruefung pruefung) {
-		return new KeycloakLogin(keycloak, pruefung);
+	KeycloakLogin keycloakLogin(KeycloakProperties keycloak, KeycloakJwtPruefung pruefung, DSLContext dsl) {
+		return new KeycloakLogin(keycloak, pruefung, new DrupalPasswortUebernahme(keycloak, dsl));
 	}
 
 	@Bean
