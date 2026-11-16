@@ -70,6 +70,15 @@ ebox:
       # Block B (Last.fm/Deezer), jede Minute. Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=B abgibt (S6b, E6/18).
       enabled: ${EBOX_JOBS_ARTISTABGLEICH_ENABLED:false}
       cron: ${EBOX_JOBS_ARTISTABGLEICH_CRON:15 * * * * *}
+    cleanup:
+      # Block D (Speicher-Cleanup), stündlich. Nur mit MXL_JOBS_DISABLED=D (S6c, E6/20); erst als Trockenlauf.
+      enabled: ${EBOX_JOBS_CLEANUP_ENABLED:false}
+      cron: ${EBOX_JOBS_CLEANUP_CRON:0 10 * * * *}
+      trockenlauf: ${EBOX_JOBS_CLEANUP_TROCKENLAUF:true}
+      # Grenze in GB; 0 = Drupal-Variable mischungxl_maxspace
+      grenze-gb: ${EBOX_JOBS_CLEANUP_GRENZE_GB:0}
+      # alte Importer-Konten (Sets mit mxltype Unknown); rssdl-Sets erkennt er an mxltype rss
+      import-konten: ${EBOX_JOBS_CLEANUP_IMPORT_KONTEN:85,171}
 
 logging:
   level:
