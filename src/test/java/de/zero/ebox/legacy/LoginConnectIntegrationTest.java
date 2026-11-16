@@ -66,6 +66,7 @@ class LoginConnectIntegrationTest {
 		KEYCLOAK.konto("nutzer", "richtiges-passwort", 2, "nutzer");
 		KEYCLOAK.konto("ohneuid", "richtiges-passwort", null, "nutzer");
 		KEYCLOAK.verfuegbar(true);
+		KEYCLOAK.serviceAccount(true);
 	}
 
 	@AfterEach
@@ -73,6 +74,59 @@ class LoginConnectIntegrationTest {
 		dsl.deleteFrom(SESSIONS).execute();
 		dsl.update(USERS).set(USERS.LOGIN, 1793473200).set(USERS.ACCESS, 1793473200).where(USERS.UID.eq(2)).execute();
 		dsl.update(USERS).set(USERS.STATUS, (short) 1).where(USERS.UID.eq(2)).execute();
+		dsl.update(USERS).set(USERS.STATUS, (short) 1).set(USERS.PASS, "43055c4e40c6f7f75f9bc9742bdca864")
+				.where(USERS.UID.eq(3)).execute();
+	}
+
+	/** md5("altes-passwort") wie Drupal 6 es in users.pass ablegt. */
+	private void drupalPasswort() {
+		dsl.update(USERS).set(USERS.PASS, "c0489e44683b50e8092708a54ce84b64").where(USERS.UID.eq(3)).execute();
+	}
+
+	@Test
+	void drupalPasswortWirdBeimLoginUebernommen() {
+		drupalPasswort();
+		FakeKeycloak.Konto konto = KEYCLOAK.kontoOhnePasswort("uploader", 3, "nutzer", "uploader");
+		assertThat(login("username=uploader&password=falsch").getStatusCode().value()).isEqualTo(401);
+		assertThat(konto.hatPasswort()).isFalse();
+
+		ResponseEntity<String> antwort = login("username=Uploader&password=altes-passwort");
+		assertThat(antwort.getStatusCode().value()).isEqualTo(200);
+		assertThat(json(antwort).path("user").path("uid").asString()).isEqualTo("3");
+		assertThat(konto.hatPasswort()).isTrue();
+		// danach prüft Keycloak selbst (übernommener Hash)
+		dsl.update(USERS).set(USERS.PASS, "").where(USERS.UID.eq(3)).execute();
+		assertThat(login("username=uploader&password=altes-passwort").getStatusCode().value()).isEqualTo(200);
+		assertThat(login("username=uploader&password=falsch").getStatusCode().value()).isEqualTo(401);
+	}
+
+	@Test
+	void keineUebernahmeWennKeycloakSchonEinPasswortHat() {
+		drupalPasswort();
+		KEYCLOAK.konto("uploader", "neues-passwort", 3, "nutzer", "uploader");
+		assertThat(login("username=uploader&password=altes-passwort").getStatusCode().value()).isEqualTo(401);
+		assertThat(login("username=uploader&password=neues-passwort").getStatusCode().value()).isEqualTo(200);
+	}
+
+	@Test
+	void keineUebernahmeFuerGesperrteKonten() {
+		drupalPasswort();
+		FakeKeycloak.Konto konto = KEYCLOAK.kontoOhnePasswort("uploader", 3, "nutzer", "uploader");
+		konto.gesperrt(true);
+		assertThat(login("username=uploader&password=altes-passwort").getStatusCode().value()).isEqualTo(401);
+		konto.gesperrt(false);
+		dsl.update(USERS).set(USERS.STATUS, (short) 0).where(USERS.UID.eq(3)).execute();
+		assertThat(login("username=uploader&password=altes-passwort").getStatusCode().value()).isEqualTo(401);
+		assertThat(konto.hatPasswort()).isFalse();
+		assertThat(dsl.fetchCount(SESSIONS)).isZero();
+	}
+
+	@Test
+	void uebernahmeOhneAdminRechte503() {
+		drupalPasswort();
+		KEYCLOAK.kontoOhnePasswort("uploader", 3, "nutzer", "uploader");
+		KEYCLOAK.serviceAccount(false);
+		assertThat(login("username=uploader&password=altes-passwort").getStatusCode().value()).isEqualTo(503);
 	}
 
 	@Test

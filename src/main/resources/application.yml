@@ -37,6 +37,8 @@ ebox:
     login-client-id: ebox-backend
     # Secret des Clients ebox-backend (Direct Grant); lokal dev-login-secret
     login-client-secret: ${EBOX_KEYCLOAK_LOGIN_SECRET:}
+    # Konten ohne Keycloak-Passwort: Login mit dem Drupal-Passwort übernimmt es nach Keycloak (Service-Account von ebox-backend)
+    drupal-passwort-uebernehmen: ${EBOX_KEYCLOAK_DRUPAL_PASSWORT_UEBERNEHMEN:true}
   legacy:
     # Anonyme Aufrufe der Legacy-API (wie Drupal). false, sobald die nginx-Logs keine anonymen Aufrufe mehr zeigen (E3/07).
     anonym-lesen: ${EBOX_LEGACY_ANONYM_LESEN:true}

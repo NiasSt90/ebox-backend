@@ -26,11 +26,14 @@ public class KeycloakLogin {
 
 	private final KeycloakJwtPruefung pruefung;
 
+	private final DrupalPasswortUebernahme uebernahme;
+
 	private final RestClient client;
 
-	KeycloakLogin(KeycloakProperties keycloak, KeycloakJwtPruefung pruefung) {
+	KeycloakLogin(KeycloakProperties keycloak, KeycloakJwtPruefung pruefung, DrupalPasswortUebernahme uebernahme) {
 		this.keycloak = keycloak;
 		this.pruefung = pruefung;
+		this.uebernahme = uebernahme;
 		// java.net.http statt HttpURLConnection: liefert auch bei 401 den Body (Fehlerart von Keycloak)
 		JdkClientHttpRequestFactory zeitlimits = new JdkClientHttpRequestFactory(
 				HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
@@ -39,14 +42,25 @@ public class KeycloakLogin {
 	}
 
 	/**
+	 * Hat das Konto in Keycloak noch kein Passwort, gilt einmalig das Drupal-Passwort und wird dabei übernommen
+	 * ({@link DrupalPasswortUebernahme}).
+	 *
 	 * @return Token bei richtigen Zugangsdaten; leer bei falschen Zugangsdaten oder nicht nutzbarem Konto (gesperrt,
-	 *         ohne Passwort, ausstehende Aktion)
+	 *         ausstehende Aktion)
 	 * @throws KeycloakNichtErreichbarException wenn Keycloak nicht angebunden ist, nicht antwortet oder unerwartet
 	 */
 	public Optional<Jwt> anmelden(String name, String passwort) {
 		if (!keycloak.angebunden()) {
 			throw new KeycloakNichtErreichbarException("Keycloak ist nicht angebunden (ebox.keycloak.issuer)");
 		}
+		Optional<Jwt> jwt = directGrant(name, passwort);
+		if (jwt.isEmpty() && uebernahme.uebernehmen(name, passwort)) {
+			jwt = directGrant(name, passwort);
+		}
+		return jwt;
+	}
+
+	private Optional<Jwt> directGrant(String name, String passwort) {
 		MultiValueMap<String, String> formular = new LinkedMultiValueMap<>();
 		formular.add("grant_type", "password");
 		formular.add("client_id", keycloak.loginClientId());
