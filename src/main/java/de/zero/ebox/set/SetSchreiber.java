@@ -120,6 +120,71 @@ public class SetSchreiber {
 		return e;
 	}
 
+	/**
+	 * Änderung aus dem Bearbeiten-Dialog; {@code null} = unverändert. Ein neuer Titel ist auch der neue Originaltitel
+	 * ({@code fulltitle}); ein Datum im Titel schlägt wie bei Drupal das Formulardatum.
+	 */
+	public record Bearbeitung(@Nullable String titel, @Nullable LocalDate aufnahmedatum, @Nullable List<String> artistnamen,
+			@Nullable Boolean artistErkennungAus, @Nullable Boolean genresVomArtist, @Nullable List<Integer> genres) {
+	}
+
+	/**
+	 * Set bearbeiten (Set-Pflege, E6/11): Aufbereitung mit den geänderten Angaben, danach wie {@link #neuAufbereiten}.
+	 *
+	 * @throws UnbekannterArtistException bei unbekanntem Artist-Namen
+	 * @throws IllegalArgumentException wenn es das Set nicht gibt oder ein Genre nicht aus dem Vokabular Genres ist
+	 */
+	@Transactional
+	public Ergebnis bearbeiten(int nid, Bearbeitung b) {
+		Record r = dsl.select(NODE.TITLE, MISCHUNGXL_NODES.FULLTITLE, MISCHUNGXL_NODES.SETCREATED,
+						MISCHUNGXL_NODES.ARTISTNIDS, MISCHUNGXL_NODES.ARTISTDETECTION_DISABLED, MISCHUNGXL_NODES.TAXONOMY_BY_DJ)
+				.from(NODE).join(MISCHUNGXL_NODES).on(MISCHUNGXL_NODES.NID.eq(NODE.NID)).where(NODE.NID.eq(nid))
+				.fetchOne();
+		if (r == null) {
+			throw new IllegalArgumentException("Kein Set: " + nid);
+		}
+		if (b.genres() != null) {
+			pruefeGenres(b.genres());
+		}
+		Integer setcreated = r.get(MISCHUNGXL_NODES.SETCREATED);
+		LocalDate datum = b.aufnahmedatum() != null ? b.aufnahmedatum()
+				: setcreated != null && setcreated >= 10000
+						? LocalDate.ofInstant(Instant.ofEpochSecond(setcreated), aufbereitung.zeitzone())
+						: null;
+		Integer[] artistnids = r.get(MISCHUNGXL_NODES.ARTISTNIDS);
+		Short ausBisher = r.get(MISCHUNGXL_NODES.ARTISTDETECTION_DISABLED);
+		boolean aus = b.artistErkennungAus() != null ? b.artistErkennungAus() : ausBisher != null && ausBisher == 1;
+		boolean vomArtist = b.genresVomArtist() != null ? b.genresVomArtist()
+				: Boolean.TRUE.equals(r.get(MISCHUNGXL_NODES.TAXONOMY_BY_DJ));
+		Ergebnis e = aufbereitung.aufbereiten(new Eingabe(
+				b.titel() != null ? b.titel() : Objects.requireNonNullElse(r.get(NODE.TITLE), ""),
+				b.titel() != null ? b.titel() : r.get(MISCHUNGXL_NODES.FULLTITLE), 0, datum,
+				b.artistnamen() != null ? b.artistnamen() : List.of(),
+				artistnids == null ? List.of() : java.util.Arrays.stream(artistnids).filter(Objects::nonNull).toList(), aus,
+				vomArtist));
+		dsl.update(MISCHUNGXL_NODES).set(MISCHUNGXL_NODES.TAXONOMY_BY_DJ, vomArtist)
+				.set(MISCHUNGXL_NODES.ARTISTDETECTION_DISABLED, (short) (aus ? 1 : 0)).where(MISCHUNGXL_NODES.NID.eq(nid))
+				.execute();
+		speichern(nid, e);
+		if (e.genres() == null && b.genres() != null) {
+			genresSetzen(nid, b.genres());
+		}
+		return e;
+	}
+
+	/** Alle tids müssen aus dem Vokabular Genres sein. */
+	public void pruefeGenres(List<Integer> genres) {
+		if (genres.isEmpty()) {
+			return;
+		}
+		int gueltig = dsl.resultQuery("SELECT count(DISTINCT tid) FROM term_data WHERE vid = ? AND tid = ANY(?)",
+				variablen.ganzzahl(DrupalVariablen.VOKABULAR_GENRES), (Object) genres.toArray(Integer[]::new))
+				.fetchOne(0, Integer.class);
+		if (gueltig != new java.util.HashSet<>(genres).size()) {
+			throw new IllegalArgumentException("Unbekanntes Genre");
+		}
+	}
+
 	/** Ergebnis einer Aufbereitung speichern ({@code mischungxl_update} + Titel + {@code node.changed}). */
 	private void speichern(int nid, Ergebnis e) {
 		int jetzt = jetzt();
