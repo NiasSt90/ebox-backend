@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.jooq.DSLContext;
 import org.jooq.Record2;
@@ -73,7 +74,22 @@ public class NutzerErkennung {
 				.and(USERS.UID.gt(0))
 				.and(USERS.STATUS.eq((short) 1))
 				.fetchOptional()
-				.map(nutzer -> mitRollen(nutzer, Anmeldeweg.SESSION));
+				.map(nutzer -> sessionRollen(sessionId)
+						.map(rollen -> new AktuellerNutzer(nutzer.value1(), nutzer.value2(), rollen, Anmeldeweg.SESSION))
+						.orElseGet(() -> mitRollen(nutzer, Anmeldeweg.SESSION)));
+	}
+
+	/** Rollen aus Keycloak, falls ebox-backend die Session beim Login angelegt hat. */
+	private Optional<Set<Rolle>> sessionRollen(String sessionId) {
+		return dsl.resultQuery("SELECT rollen FROM ebox.session_rollen WHERE sid = ?", sessionId)
+				.fetchOptional(0, String[].class)
+				.map(namen -> {
+					java.util.EnumSet<Rolle> rollen = java.util.EnumSet.noneOf(Rolle.class);
+					for (String name : namen) {
+						rollen.add(Rolle.valueOf(name));
+					}
+					return Set.copyOf(rollen);
+				});
 	}
 
 	private Optional<AktuellerNutzer> ausToken(String token) {

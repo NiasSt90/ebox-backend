@@ -85,7 +85,7 @@ class LoginController {
 			return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new Object[] { null });
 		}
 		int uid = nutzer.get().uid();
-		String sid = sessions.anlegen(uid);
+		String sid = sessions.anlegen(uid, nutzer.get().rollen());
 		Map<String, Object> antwort = new LinkedHashMap<>();
 		antwort.put("sessid", sid);
 		antwort.put("session_name", drupal.effektiverSessionCookieName());

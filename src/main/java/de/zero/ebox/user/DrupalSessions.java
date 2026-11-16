@@ -6,6 +6,7 @@ import static de.zero.ebox.db.legacy.Tables.USERS;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.Set;
 
 import org.jooq.DSLContext;
 import org.springframework.http.ResponseCookie;
@@ -35,12 +36,14 @@ public class DrupalSessions {
 	}
 
 	/**
-	 * Schreibt die Session-Zeile und setzt {@code users.login} und {@code users.access} auf jetzt.
+	 * Schreibt die Session-Zeile und setzt {@code users.login} und {@code users.access} auf jetzt. Die Rollen (aus
+	 * Keycloak) merkt sich ebox-backend zur Session ({@code ebox.session_rollen}), weil Drupal z. B. Uploader nicht kennt;
+	 * sie gelten bis zum nächsten Login.
 	 *
 	 * @return neue Session-ID (32 Hex-Zeichen wie PHPs Standard-Session-ID)
 	 */
 	@Transactional
-	public String anlegen(int uid) {
+	public String anlegen(int uid, Set<Rolle> rollen) {
 		byte[] zufall = new byte[16];
 		ZUFALL.nextBytes(zufall);
 		String sid = HexFormat.of().formatHex(zufall);
@@ -51,6 +54,10 @@ public class DrupalSessions {
 				.set(SESSIONS.UID, uid).set(SESSIONS.SID, sid).set(SESSIONS.HOSTNAME, "")
 				.set(SESSIONS.TIMESTAMP, jetzt).set(SESSIONS.CACHE, 0).set(SESSIONS.SESSION, new byte[0])
 				.execute();
+		dsl.query("DELETE FROM ebox.session_rollen WHERE angelegt < now() - make_interval(secs => ?)",
+				COOKIE_LAUFZEIT.toSeconds()).execute();
+		dsl.query("INSERT INTO ebox.session_rollen (sid, rollen) VALUES (?, ?)", sid,
+				rollen.stream().map(Rolle::name).sorted().toArray(String[]::new)).execute();
 		return sid;
 	}
 

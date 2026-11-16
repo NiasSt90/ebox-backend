@@ -51,6 +51,11 @@ final class Php {
 		return wert != null && wert.matches("[ \\t\\n\\r\\v\\f]*[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?[ \\t\\n\\r\\v\\f]*");
 	}
 
+	/** PHP-Wahrheitswert eines Strings ({@code if ($wert)}): falsch sind nur {@code null}, {@code ""} und {@code "0"}. */
+	static boolean wahr(@Nullable String wert) {
+		return wert != null && !wert.isEmpty() && !wert.equals("0");
+	}
+
 	/**
 	 * PHP-8-Vergleich {@code $wert == 0} für einen Request-Parameter: numerische Strings werden als Zahl
 	 * verglichen, alle anderen als String mit {@code "0"} (also nur gleich, wenn der String {@code "0"} ist).
