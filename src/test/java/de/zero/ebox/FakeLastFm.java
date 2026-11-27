@@ -34,6 +34,8 @@ public final class FakeLastFm {
 
 	private volatile boolean gestoert;
 
+	private final java.util.Set<String> leereBilder = ConcurrentHashMap.newKeySet();
+
 	public FakeLastFm() {
 		try {
 			server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -53,7 +55,10 @@ public final class FakeLastFm {
 			treffer.put("picture_xl", basis + "1000x1000-000000-80-0-0.jpg");
 			antworten(ex, 200, MAPPER.writeValueAsString(Map.of("data", artists.containsKey(q.toLowerCase()) ? List.of(treffer) : List.of())));
 		});
-		server.createContext("/images/artist/", ex -> antworten(ex, 200, "BILD " + ex.getRequestURI().getPath()));
+		server.createContext("/images/artist/", ex -> {
+			String pfad = ex.getRequestURI().getPath();
+			antworten(ex, 200, leereBilder.contains(pfad.substring(pfad.lastIndexOf('/') + 1)) ? "" : "BILD " + pfad);
+		});
 		server.start();
 	}
 
@@ -108,11 +113,17 @@ public final class FakeLastFm {
 		this.gestoert = gestoert;
 	}
 
+	/** Die Deezer-Bilder mit diesem Dateinamen kommen mit HTTP 200, aber leer. */
+	public void leeresBild(String dateiname) {
+		leereBilder.add(dateiname);
+	}
+
 	/** Alles vergessen (zwischen Tests). */
 	public void zuruecksetzen() {
 		artists.clear();
 		tags.clear();
 		aehnliche.clear();
+		leereBilder.clear();
 		gestoert = false;
 	}
 

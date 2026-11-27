@@ -2,6 +2,7 @@ package de.zero.ebox.artist;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -236,17 +237,21 @@ public class ArtistAbgleich {
 		return !neu.isEmpty();
 	}
 
-	/** Lädt das Bild (wenn es nicht schon da ist) und verwirft Deezers Platzhalter; Name = letzter Teil der URL. */
+	/**
+	 * Lädt das Bild (wenn es nicht schon da ist) und verwirft Deezers Platzhalter; Name = letzter Teil der URL. Anders als
+	 * Drupal ({@code copy()}) gelten leere Dateien als fehlend und leere Antworten als kein Bild: sonst bleibt eine leere
+	 * Datei für immer liegen und wird mit 200 ausgeliefert.
+	 */
 	private Optional<String> bildSpeichern(int nid, String url) throws IOException {
 		String name = url.substring(url.lastIndexOf('/') + 1);
 		Storage.pruefeName(name);
-		Optional<Path> vorhanden = storage.verzeichnisZumLesen(Bereich.ARTIST, nid).map(v -> v.resolve(name))
-				.filter(Files::isRegularFile);
-		if (vorhanden.isPresent() && !BILDER_GESPERRT.contains(md5(Files.readAllBytes(vorhanden.get())))) {
+		Optional<byte[]> vorhanden = storage.verzeichnisZumLesen(Bereich.ARTIST, nid).map(v -> v.resolve(name))
+				.filter(Files::isRegularFile).map(ArtistAbgleich::lesen);
+		if (vorhanden.isPresent() && vorhanden.get().length > 0 && !BILDER_GESPERRT.contains(md5(vorhanden.get()))) {
 			return Optional.of(name);
 		}
 		byte[] bild = holen(URI.create(url));
-		if (BILDER_GESPERRT.contains(md5(bild))) {
+		if (bild.length == 0 || BILDER_GESPERRT.contains(md5(bild))) {
 			return Optional.empty();
 		}
 		Path ziel = storage.dateiZumSchreiben(Bereich.ARTIST, nid, name);
@@ -317,6 +322,15 @@ public class ArtistAbgleich {
 		catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new IOException(e);
+		}
+	}
+
+	private static byte[] lesen(Path datei) {
+		try {
+			return Files.readAllBytes(datei);
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
 	}
 

@@ -105,6 +105,24 @@ class ArtistAbgleichIntegrationTest {
 	}
 
 	@Test
+	void leereBilderWerdenNeuGeholtUndNichtGespeichert() throws IOException {
+		Path verzeichnis = Files.createDirectories(STORAGE.resolve("artistnodes/1006"));
+		Files.write(verzeichnis.resolve("500x500-000000-80-0-0.jpg"), new byte[0]);
+		Files.write(verzeichnis.resolve("250x250-000000-80-0-0.jpg"), new byte[0]);
+		LASTFM.artist("Quarzwerk");
+		LASTFM.aehnliche("quarzwerk", Map.of());
+		LASTFM.leeresBild("250x250-000000-80-0-0.jpg");
+
+		abgleich.abgleichen(1006);
+
+		assertThat(verzeichnis.resolve("500x500-000000-80-0-0.jpg")).as("leere Datei gilt als fehlend").isNotEmptyFile();
+		assertThat(verzeichnis.resolve("250x250-000000-80-0-0.jpg")).as("leere Antwort wird nicht gespeichert").doesNotExist();
+		String info = dsl.resultQuery("SELECT lastfm_artistinfo FROM mischungxl_artist_nodes WHERE nid = 1006").fetchOne(0, String.class);
+		assertThat(JsonMapper.builder().build().readTree(info).path("image").findValuesAsString("#text"))
+				.noneMatch(url -> url.endsWith("/250x250-000000-80-0-0.jpg")).hasSize(3);
+	}
+
+	@Test
 	void bestehendeGenresBleiben() {
 		LASTFM.artist("Quarzwerk", "Trance");
 		LASTFM.aehnliche("quarzwerk", Map.of());
