@@ -98,14 +98,14 @@ class DatumserkennungTest {
 		return daten;
 	}
 
-	/** Nur Daten, bei denen vertauschte Tag/Monat-Angabe nicht jünger und noch vergangen wäre (eindeutig). */
+	/** Nur eindeutige Daten: die vertauschte Tag/Monat-Angabe wäre nicht jünger oder läge nach heute (heute zählt als gültig). */
 	private static void hinzufuegen(LocalDate datum, List<LocalDate> daten, LocalDate heute) {
 		if (datum.getDayOfMonth() > 12) {
 			daten.add(datum);
 			return;
 		}
 		LocalDate vertauscht = LocalDate.of(datum.getYear(), datum.getDayOfMonth(), datum.getMonthValue());
-		if (!vertauscht.isAfter(datum) || !vertauscht.isBefore(heute)) {
+		if (!vertauscht.isAfter(datum) || vertauscht.isAfter(heute)) {
 			daten.add(datum);
 		}
 	}
