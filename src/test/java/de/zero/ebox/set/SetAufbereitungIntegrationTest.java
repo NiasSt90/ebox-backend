@@ -44,7 +44,7 @@ class SetAufbereitungIntegrationTest {
 
 	@AfterEach
 	void aufraeumen() {
-		LASTFM.gestoert(false);
+		LASTFM.zuruecksetzen();
 		dsl.query("DELETE FROM node_revisions WHERE nid IN (SELECT nid FROM node WHERE type = 'mischungxlartist' AND nid > 2020)").execute();
 		dsl.query("DELETE FROM node_comment_statistics WHERE nid IN (SELECT nid FROM node WHERE type = 'mischungxlartist' AND nid > 2020)").execute();
 		dsl.query("DELETE FROM mischungxl_artist_nodes WHERE nid > 2020").execute();
@@ -136,6 +136,17 @@ class SetAufbereitungIntegrationTest {
 		Ergebnis e = aufbereitung.aufbereiten(neu("Kai Wellenreiter - Sommerset"));
 
 		assertThat(e.artistErkennungOffen()).isTrue();
+		assertThat(e.neueArtists()).isEmpty();
+	}
+
+	@Test
+	void ohneLastFmZugangBleibtNichtsOffen() {
+		LASTFM.artist("Kai Wellenreiter");
+		LASTFM.proErforderlich(true);
+
+		Ergebnis e = aufbereitung.aufbereiten(neu("Kai Wellenreiter - Sommerset"));
+
+		assertThat(e.artistErkennungOffen()).as("wie ohne API-Key: sonst bleibt need_update für immer stehen").isFalse();
 		assertThat(e.neueArtists()).isEmpty();
 	}
 

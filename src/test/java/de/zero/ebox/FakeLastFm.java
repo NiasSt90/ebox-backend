@@ -34,6 +34,8 @@ public final class FakeLastFm {
 
 	private volatile boolean gestoert;
 
+	private volatile boolean proErforderlich;
+
 	private final java.util.Set<String> leereBilder = ConcurrentHashMap.newKeySet();
 
 	public FakeLastFm() {
@@ -65,6 +67,10 @@ public final class FakeLastFm {
 	private void lastFm(HttpExchange ex) throws IOException {
 		Map<String, String> p = parameter(ex);
 		String artist = p.getOrDefault("artist", "");
+		if (proErforderlich) {
+			antworten(ex, 403, "{\"message\":\"Pro Required - The owner of this API key must have an active Pro subscription to call this method\",\"error\":33}");
+			return;
+		}
 		if (gestoert) {
 			antworten(ex, 503, "{\"error\":16,\"message\":\"temporarily unavailable\"}");
 			return;
@@ -113,6 +119,11 @@ public final class FakeLastFm {
 		this.gestoert = gestoert;
 	}
 
+	/** Last.fm verweigert jeden Aufruf mit HTTP 403 und Fehler 33 (Pro-Abo nötig), wie seit Dezember 2026. */
+	public void proErforderlich(boolean proErforderlich) {
+		this.proErforderlich = proErforderlich;
+	}
+
 	/** Die Deezer-Bilder mit diesem Dateinamen kommen mit HTTP 200, aber leer. */
 	public void leeresBild(String dateiname) {
 		leereBilder.add(dateiname);
@@ -125,6 +136,7 @@ public final class FakeLastFm {
 		aehnliche.clear();
 		leereBilder.clear();
 		gestoert = false;
+		proErforderlich = false;
 	}
 
 	private static Map<String, String> parameter(HttpExchange ex) {

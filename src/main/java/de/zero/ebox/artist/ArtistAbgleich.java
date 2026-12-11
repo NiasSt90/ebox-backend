@@ -113,14 +113,17 @@ public class ArtistAbgleich {
 
 	/** Ergebnis eines Abgleichs. */
 	public enum Ergebnis {
-		ABGEGLICHEN, NICHT_GEFUNDEN, GESTOERT
+		ABGEGLICHEN, NICHT_GEFUNDEN, GESTOERT,
+		/** Last.fm verweigert den Zugang (z. B. Fehler 33): nur die Deezer-Bilder aufgefrischt, nächster Termin regulär */
+		OHNE_LASTFM
 	}
 
 	/** Gleicht einen Artist ab (eine Transaktion; Bilder liegen danach im Storage, auch wenn sie zurückrollt). */
 	@Transactional
 	public Ergebnis abgleichen(int nid) {
 		Record a = dsl.resultQuery("""
-				SELECT n.title, an.aliases, an.lastfm_errorcount FROM mischungxl_artist_nodes an JOIN node n ON n.nid = an.nid
+				SELECT n.title, an.aliases, an.lastfm_errorcount, an.lastfm_artistinfo, an.lastfm_artistname
+				  FROM mischungxl_artist_nodes an JOIN node n ON n.nid = an.nid
 				 WHERE an.nid = ?""", nid).fetchOne();
 		if (a == null) {
 			return Ergebnis.NICHT_GEFUNDEN;
@@ -138,8 +141,12 @@ public class ArtistAbgleich {
 			info = lastFm.passendeInfo(namen);
 		}
 		catch (LastFmNichtErreichbarException e) {
+			log.warn("Artist-Abgleich nid {} ({}): Last.fm gestört bei artist.getinfo ({})", nid, titel, e.getMessage());
 			fehlerVermerken(nid, fehler);
 			return Ergebnis.GESTOERT;
+		}
+		catch (LastFmGesperrtException e) {
+			return nurBilder(nid, titel, a.get("lastfm_artistname", String.class), a.get("lastfm_artistinfo", String.class), fehler);
 		}
 		if (info.isEmpty()) {
 			fehlerVermerken(nid, fehler);
@@ -169,8 +176,12 @@ public class ArtistAbgleich {
 				aehnlicheVerknuepfen(nid, titel, jetzt);
 			}
 			catch (LastFmNichtErreichbarException e) {
+				log.warn("Artist-Abgleich nid {} ({}): Last.fm gestört bei artist.getsimilar ({})", nid, titel, e.getMessage());
 				fehlerVermerken(nid, fehler);
 				return Ergebnis.GESTOERT;
+			}
+			catch (LastFmGesperrtException e) {
+				// ähnliche Artists bleiben, wie sie sind
 			}
 		}
 		// save_next_try
@@ -179,6 +190,48 @@ public class ArtistAbgleich {
 				 WHERE nid = ?""", jetzt, jetzt + TAGE_BIS_NAECHSTER * 24 * 60 * 60, nid).execute();
 		nodes.geaendert(nid, jetzt);
 		return Ergebnis.ABGEGLICHEN;
+	}
+
+	/**
+	 * Ohne Last.fm: Deezer-Bilder über den bisherigen Last.fm-Namen (sonst den Titel) holen und in der gespeicherten
+	 * Artist-Info ersetzen; Fehlerzahl bleibt, nächster Versuch regulär. Genres und ähnliche Artists bleiben unverändert.
+	 */
+	private Ergebnis nurBilder(int nid, String titel, @Nullable String lastFmName, @Nullable String gespeicherteInfo,
+			int fehler) {
+		ObjectNode artistinfo = gespeicherteInfo(gespeicherteInfo);
+		if (artistinfo.path("name").asString("").isBlank()) {
+			artistinfo.put("name", lastFmName == null || lastFmName.isBlank() ? titel : lastFmName);
+		}
+		boolean bilderLokal;
+		try {
+			bilderLokal = bilderHolen(nid, artistinfo);
+		}
+		catch (IOException | RuntimeException e) {
+			log.warn("Artist-Abgleich nid {}: Bilder nicht geholt ({})", nid, e.toString());
+			fehlerVermerken(nid, fehler);
+			return Ergebnis.GESTOERT;
+		}
+		int jetzt = jetzt();
+		dsl.query("""
+				UPDATE mischungxl_artist_nodes SET lastfm_artistinfo = ?, lastfm_img_local = ?, lastfm_nexttry = ?
+				 WHERE nid = ?""", mapper.writeValueAsString(artistinfo), bilderLokal,
+				jetzt + TAGE_BIS_NAECHSTER * 24 * 60 * 60, nid).execute();
+		nodes.geaendert(nid, jetzt);
+		return Ergebnis.OHNE_LASTFM;
+	}
+
+	private ObjectNode gespeicherteInfo(@Nullable String json) {
+		if (json != null && !json.isBlank()) {
+			try {
+				if (mapper.readTree(json) instanceof ObjectNode info) {
+					return info;
+				}
+			}
+			catch (RuntimeException e) {
+				// unbrauchbar (Drupal speicherte teils PHP-serialisiert): neu anfangen
+			}
+		}
+		return mapper.createObjectNode();
 	}
 
 	/** {@code processFetchError}: Fehlerzahl + 1, nächster Versuch in Fehlerzahl⁴ Stunden (höchstens 120 Tage). */

@@ -3,9 +3,13 @@ package de.zero.ebox.artist;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +40,12 @@ public class LastFm {
 	/** Last.fm-Fehlercodes, die „gibt es nicht“ bedeuten (6 = Artist nicht gefunden); alle anderen sind Störungen. */
 	private static final int NICHT_GEFUNDEN = 6;
 
+	/** Fehlercodes für dauerhaft verweigerten Zugang: 10 Key ungültig, 26 Key gesperrt, 33 Pro-Abo nötig (seit 12/2026). */
+	private static final Set<Integer> GESPERRT = Set.of(10, 26, 33);
+
+	/** Höchstens so oft die Warnung zum gesperrten Zugang. */
+	private static final Duration GESPERRT_MELDEN_ALLE = Duration.ofHours(1);
+
 	private static final Logger log = LoggerFactory.getLogger(LastFm.class);
 
 	private final LastFmProperties properties;
@@ -43,6 +53,8 @@ public class LastFm {
 	private final RestClient client;
 
 	private final AtomicBoolean ohneKeyGemeldet = new AtomicBoolean();
+
+	private final AtomicReference<Instant> gesperrtGemeldet = new AtomicReference<>(Instant.EPOCH);
 
 	public LastFm(LastFmProperties properties) {
 		this.properties = properties;
@@ -70,6 +82,10 @@ public class LastFm {
 		catch (LastFmNichtErreichbarException e) {
 			log.warn("Last.fm nicht erreichbar: {}", e.getMessage());
 			return Pruefung.NICHT_ERREICHBAR;
+		}
+		catch (LastFmGesperrtException e) {
+			// wie ohne Key: sonst bliebe die Aufbereitung des Sets für immer offen
+			return Pruefung.NICHT_GEFUNDEN;
 		}
 		if (info.isEmpty() || !brauchbar(info.get())) {
 			return Pruefung.NICHT_GEFUNDEN;
@@ -107,7 +123,7 @@ public class LastFm {
 			if (antwort.path("error").asInt() == NICHT_GEFUNDEN) {
 				return Optional.empty();
 			}
-			throw new LastFmNichtErreichbarException("Fehler " + antwort.path("error").asInt());
+			throw fehler("artist.getinfo", antwort);
 		}
 		JsonNode artist = antwort.path("artist");
 		return artist.isObject() ? Optional.of(artist) : Optional.empty();
@@ -125,16 +141,42 @@ public class LastFm {
 				.encode().build().toUri();
 		JsonNode antwort;
 		try {
-			antwort = client.get().uri(uri).retrieve().body(JsonNode.class);
+			antwort = client.get().uri(uri).exchange((request, response) -> {
+				if (response.getStatusCode().is5xxServerError()) {
+					throw new LastFmNichtErreichbarException("HTTP " + response.getStatusCode().value());
+				}
+				return response.bodyTo(JsonNode.class);
+			});
 		}
 		catch (RestClientException e) {
 			throw new LastFmNichtErreichbarException(e.getClass().getSimpleName(), e);
+		}
+		if (antwort != null && antwort.has("error")) {
+			throw fehler("artist.getsimilar", antwort);
 		}
 		JsonNode liste = antwort == null ? null : antwort.path("similarartists").path("artist");
 		if (liste == null || !liste.isArray()) {
 			throw new LastFmNichtErreichbarException("keine ähnlichen Artists in der Antwort");
 		}
 		return liste;
+	}
+
+	/**
+	 * Fehlerantwort von Last.fm: gesperrter Zugang (höchstens stündlich gewarnt) oder Störung.
+	 */
+	private RuntimeException fehler(String methode, JsonNode antwort) {
+		int code = antwort.path("error").asInt();
+		String text = antwort.path("message").asString("");
+		if (GESPERRT.contains(code)) {
+			Instant jetzt = Instant.now();
+			Instant zuletzt = gesperrtGemeldet.get();
+			if (zuletzt.plus(GESPERRT_MELDEN_ALLE).isBefore(jetzt) && gesperrtGemeldet.compareAndSet(zuletzt, jetzt)) {
+				log.warn("Last.fm verweigert den Zugang ({}: Fehler {}, {}) – Artist-Abgleich nur mit Deezer-Bildern, "
+						+ "neue Artists werden nicht über Last.fm erkannt", methode, code, text);
+			}
+			return new LastFmGesperrtException("Fehler " + code);
+		}
+		return new LastFmNichtErreichbarException(methode + ": Fehler " + code + (text.isEmpty() ? "" : " (" + text + ")"));
 	}
 
 	/** Gibt es einen API-Key? Ohne ihn läuft kein Abgleich. */

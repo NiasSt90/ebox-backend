@@ -123,6 +123,24 @@ class ArtistAbgleichIntegrationTest {
 	}
 
 	@Test
+	void ohneLastFmZugangNurDeezerBilderOhneFehlerzaehlung() throws IOException {
+		LASTFM.artist("Quarzwerk");
+		LASTFM.proErforderlich(true);
+		dsl.query("UPDATE mischungxl_artist_nodes SET lastfm_errorcount = 2, lastfm_artistname = 'Quarzwerk' WHERE nid = 1006").execute();
+
+		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.OHNE_LASTFM);
+
+		var a = dsl.resultQuery("SELECT * FROM mischungxl_artist_nodes WHERE nid = 1006").fetchOneMap();
+		assertThat(a).as("Fehlerzahl bleibt, kein Störungs-Takt").containsEntry("lastfm_errorcount", (short) 2)
+				.containsEntry("lastfm_img_local", true).containsEntry("lastfm_artistname", "Quarzwerk");
+		assertThat((Integer) a.get("lastfm_nexttry")).isGreaterThan((int) Instant.now().getEpochSecond() + 119 * 86400);
+		JsonNode info = JsonMapper.builder().build().readTree((String) a.get("lastfm_artistinfo"));
+		assertThat(info.path("image").findValuesAsString("#text")).hasSize(4)
+				.allMatch(url -> url.startsWith("https://www.dj-junkies.de/artist/1006/"));
+		assertThat(STORAGE.resolve("artistnodes/1006/56x56-000000-80-0-0.jpg")).isNotEmptyFile();
+	}
+
+	@Test
 	void bestehendeGenresBleiben() {
 		LASTFM.artist("Quarzwerk", "Trance");
 		LASTFM.aehnliche("quarzwerk", Map.of());
