@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -184,6 +185,26 @@ class TrackScanIntegrationTest {
 		assertThat(((MP3File) AudioFileIO.read(kopie.toFile())).getID3v2Tag().getFirst(FieldKey.TITLE))
 				.isEqualTo("circuit breaker 010");
 		assertThat(tracks().getFirst().getFilemd5()).isEqualTo(md5(kopie));
+	}
+
+	@Test
+	void xingHeaderOhneFrameZahlDauerAusDerBitrate() throws Exception {
+		// Stream-Mitschnitte: der Encoder schreibt den Xing-Header am Anfang, die Frame-Zahl wird nie nachgetragen (0);
+		// jaudiotagger liefert dann Dauer 0. Nachgestellt mit cbr128.mp3: "Info" -> "Xing", Frame-Zahl 0.
+		Path datei = ablegen(ROOT, "cbr128.mp3", "stream.mp3");
+		byte[] b = Files.readAllBytes(datei);
+		int i = new String(b, StandardCharsets.ISO_8859_1).indexOf("Info");
+		System.arraycopy("Xing".getBytes(StandardCharsets.ISO_8859_1), 0, b, i, 4);
+		java.util.Arrays.fill(b, i + 8, i + 12, (byte) 0);
+		Files.write(datei, b);
+
+		TrackScan.Ergebnis ergebnis = scan.scannen(NID);
+
+		assertThat(ergebnis.probleme()).isEmpty();
+		MischungxlNodesTracksRecord t = tracks().getFirst();
+		assertThat(t.getMp3duration()).isBetween(11, 12);
+		assertThat(t.getMp3bitrate()).isBetween(127, 128);
+		assertThat(t.getMp3frequency()).isEqualTo(44100);
 	}
 
 	@Test

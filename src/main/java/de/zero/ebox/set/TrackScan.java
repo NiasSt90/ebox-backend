@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,8 +32,10 @@ import java.util.regex.Pattern;
 import org.jaudiotagger.audio.AudioFile;
 import org.jaudiotagger.audio.AudioFileIO;
 import org.jaudiotagger.audio.AudioHeader;
+import org.jaudiotagger.audio.exceptions.InvalidAudioFrameException;
 import org.jaudiotagger.audio.mp3.MP3AudioHeader;
 import org.jaudiotagger.audio.mp3.MP3File;
+import org.jaudiotagger.audio.mp3.MPEGFrameHeader;
 import org.jaudiotagger.tag.FieldKey;
 import org.jaudiotagger.tag.Tag;
 import org.jaudiotagger.tag.id3.ID3v11Tag;
@@ -262,6 +266,9 @@ public class TrackScan {
 			String titel = tag == null ? "" : tag.getFirst(FieldKey.TITLE);
 			List<String> artists = tag == null ? List.of() : tag.getAll(FieldKey.ARTIST);
 			double dauer = h.getPreciseTrackLength();
+			if (dauer <= 0 && h instanceof MP3AudioHeader mp3) {
+				dauer = dauerAusErstemFrame(datei, mp3);
+			}
 			if (dauer <= 0) {
 				return new Audio(geschaetzt(datei), 0, 0, "", titel, artists, "Dauer nicht lesbar, geschätzt");
 			}
@@ -274,6 +281,24 @@ public class TrackScan {
 			return new Audio(geschaetzt(datei), 0, 0, "", "", List.of(),
 					"nicht lesbar (" + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage())
 							+ "), Dauer geschätzt");
+		}
+	}
+
+	/**
+	 * Dauer aus der Bitrate des ersten Frames, wenn jaudiotagger keine liefert: bei Stream-Mitschnitten steht im
+	 * Xing-Header die Frame-Zahl 0 (der Encoder trägt sie am Ende nicht nach). Für CBR genau, sonst eine Schätzung.
+	 */
+	private static double dauerAusErstemFrame(Path datei, MP3AudioHeader mp3) {
+		try (FileChannel kanal = FileChannel.open(datei)) {
+			ByteBuffer kopf = ByteBuffer.allocate(MPEGFrameHeader.HEADER_SIZE);
+			kanal.read(kopf, mp3.getMp3StartByte());
+			kopf.flip();
+			Integer kbps = MPEGFrameHeader.parseMPEGHeader(kopf).getBitRate();
+			long audio = kanal.size() - mp3.getMp3StartByte();
+			return kbps == null || kbps <= 0 || audio <= 0 ? 0 : audio * 8 / (kbps * 1000.0);
+		}
+		catch (IOException | InvalidAudioFrameException | RuntimeException e) {
+			return 0;
 		}
 	}
 
