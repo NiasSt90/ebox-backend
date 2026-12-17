@@ -189,7 +189,13 @@ public class TrackScan {
 					tag.name().toLowerCase(Locale.ROOT), nid).execute();
 		}
 		dsl.update(NODE).set(NODE.CHANGED, (int) Instant.now().getEpochSecond()).where(NODE.NID.eq(nid)).execute();
-		log.info("Track-Scan nid {}: {} Tracks ({}), {} Probleme", nid, tracks.size(), art, probleme.size());
+		if (probleme.isEmpty()) {
+			log.info("Track-Scan nid {}: {} Tracks ({})", nid, tracks.size(), art);
+		}
+		else {
+			log.info("Track-Scan nid {}: {} Tracks ({}), {} Probleme: {}", nid, tracks.size(), art, probleme.size(),
+					String.join("; ", probleme));
+		}
 		return new Ergebnis(tracks.size(), art, List.copyOf(probleme));
 	}
 
@@ -266,7 +272,8 @@ public class TrackScan {
 		}
 		catch (Exception e) {
 			return new Audio(geschaetzt(datei), 0, 0, "", "", List.of(),
-					"nicht lesbar (" + e.getClass().getSimpleName() + "), Dauer geschätzt");
+					"nicht lesbar (" + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage())
+							+ "), Dauer geschätzt");
 		}
 	}
 

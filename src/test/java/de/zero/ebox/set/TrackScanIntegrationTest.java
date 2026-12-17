@@ -24,8 +24,11 @@ import org.jooq.Record;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -39,6 +42,7 @@ import de.zero.ebox.set.TrackScan.Art;
  * mit Tags, 26 min mp3 für ein Set) an Seed-Set 2019 ({@code ${1009} - circuit breaker 010}, Aufnahme 19.10.2026).
  */
 @SpringBootTest
+@ExtendWith(OutputCaptureExtension.class)
 @Import(SeededLegacyDatabaseTestConfiguration.class)
 class TrackScanIntegrationTest {
 
@@ -180,6 +184,17 @@ class TrackScanIntegrationTest {
 		assertThat(((MP3File) AudioFileIO.read(kopie.toFile())).getID3v2Tag().getFirst(FieldKey.TITLE))
 				.isEqualTo("circuit breaker 010");
 		assertThat(tracks().getFirst().getFilemd5()).isEqualTo(md5(kopie));
+	}
+
+	@Test
+	void problemeStehenMitUrsacheImLog(CapturedOutput output) throws Exception {
+		Files.createDirectories(ROOT.resolve("nodes/2019"));
+		Files.write(ROOT.resolve("nodes/2019/kaputt.mp3"), new byte[4096]);
+
+		TrackScan.Ergebnis ergebnis = scan.scannen(NID);
+
+		assertThat(ergebnis.probleme()).singleElement().asString().startsWith("kaputt.mp3: nicht lesbar (");
+		assertThat(output).contains("Track-Scan nid " + NID + ": 1 Tracks").contains(ergebnis.probleme().getFirst());
 	}
 
 	@Test
