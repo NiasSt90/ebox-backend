@@ -13,9 +13,9 @@ import org.springframework.stereotype.Component;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
 /**
- * Block B: jede Minute bis zu 100 fällige Artists mit Last.fm abgleichen, mit Pause zwischen den Artists (Drupal: 1 s).
+ * Block B: jede Minute bis zu 100 fällige Artists mit Deezer und MusicBrainz abgleichen, mit Pause zwischen den Artists (Drupal: 1 s).
  * Nur mit {@code ebox.jobs.artistabgleich.enabled=true} ({@code EBOX_JOBS_ARTISTABGLEICH_ENABLED}); zugleich muss
- * Drupal ihn mit {@code MXL_JOBS_DISABLED=B} abgeben. Ohne API-Key tut er nichts.
+ * Drupal ihn mit {@code MXL_JOBS_DISABLED=B} abgeben. Mit {@code ebox.artistquellen.aktiv=false} tut er nichts.
  */
 @Component
 @ConditionalOnBooleanProperty("ebox.jobs.artistabgleich.enabled")
@@ -27,22 +27,22 @@ class ArtistAbgleichJob {
 
 	private final ArtistAbgleich abgleich;
 
-	private final LastFm lastFm;
+	private final ArtistQuellenProperties quellen;
 
 	private final long pauseMillis;
 
-	ArtistAbgleichJob(ArtistAbgleich abgleich, LastFm lastFm,
+	ArtistAbgleichJob(ArtistAbgleich abgleich, ArtistQuellenProperties quellen,
 			@Value("${ebox.jobs.artistabgleich.pause:1s}") java.time.Duration pause) {
 		this.abgleich = abgleich;
-		this.lastFm = lastFm;
+		this.quellen = quellen;
 		this.pauseMillis = pause.toMillis();
 	}
 
 	@Scheduled(cron = "${ebox.jobs.artistabgleich.cron}")
 	@SchedulerLock(name = "artistabgleich", lockAtMostFor = "PT30M")
 	void laufen() throws InterruptedException {
-		if (!lastFm.eingerichtet()) {
-			log.warn("Block B eingeschaltet, aber ohne EBOX_LASTFM_API_KEY – kein Abgleich");
+		if (!quellen.aktiv()) {
+			log.warn("Block B eingeschaltet, aber ebox.artistquellen.aktiv=false – kein Abgleich");
 			return;
 		}
 		Map<ArtistAbgleich.Ergebnis, Integer> zaehler = new EnumMap<>(ArtistAbgleich.Ergebnis.class);

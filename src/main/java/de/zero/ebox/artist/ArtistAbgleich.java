@@ -29,10 +29,8 @@ import org.jooq.Record;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import de.zero.ebox.media.Storage;
 import de.zero.ebox.media.Storage.Bereich;
@@ -45,17 +43,19 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Artist-Abgleich (Block B, wie Drupals {@code LastFmFetcherService}): Info von Last.fm, Bilder über die Deezer-Suche
- * ins Storage ({@code artistnodes/<nid>/}), Genres aus den Last.fm-Tags (nur wenn der Artist keine hat), ähnliche
- * Artists (Treffer ≥ 0,5, fehlende werden angelegt); danach erst in 120 Tagen wieder. Bei Fehlern später erneut
- * (Fehlerzahl⁴ Stunden, höchstens 120 Tage).
+ * Artist-Abgleich (Block B, wie Drupals {@code LastFmFetcherService}, statt Last.fm mit freien Quellen, E6/21): den Artist
+ * bei Deezer finden (gemerkte ID, sonst Suche nach Titel und Aliasen), Bilder ins Storage ({@code artistnodes/<nid>/}),
+ * Genres von MusicBrainz (nur wenn der Artist keine hat), ähnliche Artists aus Deezer {@code related} (die ersten 10,
+ * fehlende werden nach den Regeln der Erkennung angelegt); danach erst in 120 Tagen wieder. Bei Fehlern später erneut
+ * (Fehlerzahl⁴ Stunden, höchstens 120 Tage). {@code lastfm_artistinfo} bleibt im Last.fm-Format (Android, SPA).
  */
 @Service
 public class ArtistAbgleich {
 
 	static final int TAGE_BIS_NAECHSTER = 120;
 
-	static final double MIN_AEHNLICHKEIT = 0.5;
+	/** So viele ähnliche Artists aus {@code related}; Ähnlichkeit aus dem Rang: 1,0; 0,95; … 0,55. */
+	static final int AEHNLICHE = 10;
 
 	/** Platzhalterbilder von Deezer ({@code ArtistImageFetcher}). */
 	private static final Set<String> BILDER_GESPERRT = Set.of("c5de683e94800f46afe55d5c47bb6b3e",
@@ -69,7 +69,13 @@ public class ArtistAbgleich {
 
 	private final DSLContext dsl;
 
-	private final LastFm lastFm;
+	private final Deezer deezer;
+
+	private final MusicBrainz musicBrainz;
+
+	private final ArtistErkennung erkennung;
+
+	private final ArtistQuelle quelle;
 
 	private final ArtistAnlage anlage;
 
@@ -79,22 +85,22 @@ public class ArtistAbgleich {
 
 	private final DrupalProperties drupal;
 
-	private final String deezerUrl;
-
 	private final JsonMapper mapper = JsonMapper.builder().build();
 
 	private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
 			.followRedirects(HttpClient.Redirect.NORMAL).build();
 
-	public ArtistAbgleich(DSLContext dsl, LastFm lastFm, ArtistAnlage anlage, DrupalNodes nodes, Storage storage,
-			DrupalProperties drupal, @Value("${ebox.deezer.url:https://api.deezer.com}") String deezerUrl) {
+	public ArtistAbgleich(DSLContext dsl, Deezer deezer, MusicBrainz musicBrainz, ArtistErkennung erkennung,
+			ArtistQuelle quelle, ArtistAnlage anlage, DrupalNodes nodes, Storage storage, DrupalProperties drupal) {
 		this.dsl = dsl;
-		this.lastFm = lastFm;
+		this.deezer = deezer;
+		this.musicBrainz = musicBrainz;
+		this.erkennung = erkennung;
+		this.quelle = quelle;
 		this.anlage = anlage;
 		this.nodes = nodes;
 		this.storage = storage;
 		this.drupal = drupal;
-		this.deezerUrl = deezerUrl;
 	}
 
 	/** {@code ArtistDao::get_artist_to_fetch}: Artists an aktiven Sets, fällig, nicht va/blacklisted, jüngste Sets zuerst. */
@@ -113,16 +119,14 @@ public class ArtistAbgleich {
 
 	/** Ergebnis eines Abgleichs. */
 	public enum Ergebnis {
-		ABGEGLICHEN, NICHT_GEFUNDEN, GESTOERT,
-		/** Last.fm verweigert den Zugang (z. B. Fehler 33): nur die Deezer-Bilder aufgefrischt, nächster Termin regulär */
-		OHNE_LASTFM
+		ABGEGLICHEN, NICHT_GEFUNDEN, GESTOERT
 	}
 
 	/** Gleicht einen Artist ab (eine Transaktion; Bilder liegen danach im Storage, auch wenn sie zurückrollt). */
 	@Transactional
 	public Ergebnis abgleichen(int nid) {
 		Record a = dsl.resultQuery("""
-				SELECT n.title, an.aliases, an.lastfm_errorcount, an.lastfm_artistinfo, an.lastfm_artistname
+				SELECT n.title, an.aliases, an.lastfm_errorcount, an.lastfm_artistinfo
 				  FROM mischungxl_artist_nodes an JOIN node n ON n.nid = an.nid
 				 WHERE an.nid = ?""", nid).fetchOne();
 		if (a == null) {
@@ -136,26 +140,31 @@ public class ArtistAbgleich {
 			namen.addAll(List.of(aliases));
 		}
 		int fehler = a.get("lastfm_errorcount", Integer.class) == null ? 0 : a.get("lastfm_errorcount", Integer.class);
-		Optional<JsonNode> info;
+		ArtistQuelle.Kennungen kennungen = quelle.lesen(nid);
+		Optional<Deezer.Artist> gefunden;
 		try {
-			info = lastFm.passendeInfo(namen);
+			gefunden = deezerArtist(kennungen.deezerId(), namen);
 		}
-		catch (LastFmNichtErreichbarException e) {
-			log.warn("Artist-Abgleich nid {} ({}): Last.fm gestört bei artist.getinfo ({})", nid, titel, e.getMessage());
+		catch (QuelleNichtErreichbarException e) {
+			log.warn("Artist-Abgleich nid {} ({}): {}", nid, titel, e.getMessage());
 			fehlerVermerken(nid, fehler);
 			return Ergebnis.GESTOERT;
 		}
-		catch (LastFmGesperrtException e) {
-			return nurBilder(nid, titel, a.get("lastfm_artistname", String.class), a.get("lastfm_artistinfo", String.class), fehler);
-		}
-		if (info.isEmpty()) {
+		if (gefunden.isEmpty()) {
 			fehlerVermerken(nid, fehler);
 			return Ergebnis.NICHT_GEFUNDEN;
 		}
-		ObjectNode artistinfo = (ObjectNode) info.get().deepCopy();
+		Deezer.Artist artist = gefunden.get();
+		if (!Long.valueOf(artist.id()).equals(kennungen.deezerId())) {
+			quelle.deezerMerken(nid, artist.id());
+		}
+		ObjectNode artistinfo = gespeicherteInfo(a.get("lastfm_artistinfo", String.class));
+		if (artistinfo.path("name").asString("").isBlank()) {
+			artistinfo.put("name", artist.name());
+		}
 		boolean bilderLokal;
 		try {
-			bilderLokal = bilderHolen(nid, artistinfo);
+			bilderLokal = bilderHolen(nid, artistinfo, artist.roh());
 		}
 		catch (IOException | RuntimeException e) {
 			log.warn("Artist-Abgleich nid {}: Bilder nicht geholt ({})", nid, e.toString());
@@ -165,23 +174,18 @@ public class ArtistAbgleich {
 		int jetzt = jetzt();
 		dsl.query("""
 				UPDATE mischungxl_artist_nodes SET lastfm_artistinfo = ?, lastfm_artistname = ?, lastfm_img_local = ?
-				 WHERE nid = ?""", mapper.writeValueAsString(artistinfo), artistinfo.path("name").asString(""),
-				bilderLokal, nid).execute();
-		boolean genresNeu = genresUebernehmen(nid, artistinfo);
-		if (genresNeu) {
+				 WHERE nid = ?""", mapper.writeValueAsString(artistinfo), artist.name(), bilderLokal, nid).execute();
+		if (genresUebernehmen(nid, artist.name(), kennungen.mbid())) {
 			dsl.query("SELECT public.mxl_setze_nodes_auf_redetect_artist(?)", nid).execute();
 		}
 		if (hatSets(nid)) {
 			try {
-				aehnlicheVerknuepfen(nid, titel, jetzt);
+				aehnlicheVerknuepfen(nid, artist.id(), jetzt);
 			}
-			catch (LastFmNichtErreichbarException e) {
-				log.warn("Artist-Abgleich nid {} ({}): Last.fm gestört bei artist.getsimilar ({})", nid, titel, e.getMessage());
+			catch (QuelleNichtErreichbarException e) {
+				log.warn("Artist-Abgleich nid {} ({}): ähnliche Artists – {}", nid, titel, e.getMessage());
 				fehlerVermerken(nid, fehler);
 				return Ergebnis.GESTOERT;
-			}
-			catch (LastFmGesperrtException e) {
-				// ähnliche Artists bleiben, wie sie sind
 			}
 		}
 		// save_next_try
@@ -193,31 +197,33 @@ public class ArtistAbgleich {
 	}
 
 	/**
-	 * Ohne Last.fm: Deezer-Bilder über den bisherigen Last.fm-Namen (sonst den Titel) holen und in der gespeicherten
-	 * Artist-Info ersetzen; Fehlerzahl bleibt, nächster Versuch regulär. Genres und ähnliche Artists bleiben unverändert.
+	 * Der Deezer-Artist: die gemerkte ID, solange ihr Name noch zu einem unserer Namen passt; sonst der ähnlichste
+	 * Suchtreffer zu Titel oder Alias (> 70 %, wie früher bei Last.fm). Keine Fan-Schwelle: der Artist gibt es bei uns schon.
 	 */
-	private Ergebnis nurBilder(int nid, String titel, @Nullable String lastFmName, @Nullable String gespeicherteInfo,
-			int fehler) {
-		ObjectNode artistinfo = gespeicherteInfo(gespeicherteInfo);
-		if (artistinfo.path("name").asString("").isBlank()) {
-			artistinfo.put("name", lastFmName == null || lastFmName.isBlank() ? titel : lastFmName);
+	private Optional<Deezer.Artist> deezerArtist(@Nullable Long gemerkt, List<String> namen) {
+		if (gemerkt != null) {
+			Optional<Deezer.Artist> artist = deezer.artist(gemerkt).filter(d -> passtZu(d, namen));
+			if (artist.isPresent()) {
+				return artist;
+			}
 		}
-		boolean bilderLokal;
-		try {
-			bilderLokal = bilderHolen(nid, artistinfo);
+		for (String name : namen) {
+			if (name == null || name.isBlank()) {
+				continue;
+			}
+			Optional<Deezer.Artist> treffer = ArtistErkennung.bester(PhpText.klein(name), deezer.suche(name, ArtistErkennung.SUCHTREFFER))
+					.filter(d -> passtZu(d, namen));
+			if (treffer.isPresent()) {
+				return treffer;
+			}
 		}
-		catch (IOException | RuntimeException e) {
-			log.warn("Artist-Abgleich nid {}: Bilder nicht geholt ({})", nid, e.toString());
-			fehlerVermerken(nid, fehler);
-			return Ergebnis.GESTOERT;
-		}
-		int jetzt = jetzt();
-		dsl.query("""
-				UPDATE mischungxl_artist_nodes SET lastfm_artistinfo = ?, lastfm_img_local = ?, lastfm_nexttry = ?
-				 WHERE nid = ?""", mapper.writeValueAsString(artistinfo), bilderLokal,
-				jetzt + TAGE_BIS_NAECHSTER * 24 * 60 * 60, nid).execute();
-		nodes.geaendert(nid, jetzt);
-		return Ergebnis.OHNE_LASTFM;
+		return Optional.empty();
+	}
+
+	private static boolean passtZu(Deezer.Artist artist, List<String> namen) {
+		String gefunden = PhpText.klein(artist.name());
+		return namen.stream().filter(n -> n != null && !n.isBlank())
+				.anyMatch(n -> ArtistErkennung.aehnlichkeitProzent(gefunden, PhpText.klein(n)) > 70);
 	}
 
 	private ObjectNode gespeicherteInfo(@Nullable String json) {
@@ -245,38 +251,30 @@ public class ArtistAbgleich {
 	}
 
 	/**
-	 * {@code ArtistImageFetcher::fetch_images}: Deezer-Suche nach dem Last.fm-Namen, Bilder in vier Größen ins Storage,
-	 * {@code image} der Info durch die lokalen URLs ersetzen, verwaiste Dateien löschen.
+	 * {@code ArtistImageFetcher::fetch_images}: Bilder des Deezer-Artists in vier Größen ins Storage, {@code image} der
+	 * Info durch die lokalen URLs ersetzen, verwaiste Dateien löschen.
 	 *
 	 * @return true, wenn es lokale Bilder gibt
 	 */
-	private boolean bilderHolen(int nid, ObjectNode artistinfo) throws IOException {
-		URI suche = UriComponentsBuilder.fromUriString(deezerUrl).path("/search/artist/")
-				.queryParam("q", artistinfo.path("name").asString("")).queryParam("strict", "on").queryParam("index", "0")
-				.queryParam("limit", "1").queryParam("output", "json").encode().build().toUri();
-		JsonNode antwort = mapper.readTree(holen(suche));
+	private boolean bilderHolen(int nid, ObjectNode artistinfo, JsonNode deezerArtist) throws IOException {
 		ArrayNode bilder = mapper.createArrayNode();
 		Set<String> neu = new LinkedHashSet<>();
-		JsonNode daten = antwort.path("data");
-		if (daten.isArray() && !daten.isEmpty()) {
-			JsonNode deezer = daten.path(0);
-			Map<String, String> groessen = new LinkedHashMap<>();
-			groessen.put("mega", "picture_xl");
-			groessen.put("extralarge", "picture_big");
-			groessen.put("large", "picture_medium");
-			groessen.put("small", "picture_small");
-			for (Map.Entry<String, String> g : groessen.entrySet()) {
-				String url = deezer.path(g.getValue()).asString("");
-				if (!DEEZER_BILD.matcher(url).matches()) {
-					continue;
-				}
-				Optional<String> datei = bildSpeichern(nid, url);
-				if (datei.isPresent()) {
-					neu.add(datei.get());
-					ObjectNode bild = bilder.addObject();
-					bild.put("size", g.getKey());
-					bild.put("#text", drupal.baseUrl() + "/artist/" + nid + "/" + datei.get());
-				}
+		Map<String, String> groessen = new LinkedHashMap<>();
+		groessen.put("mega", "picture_xl");
+		groessen.put("extralarge", "picture_big");
+		groessen.put("large", "picture_medium");
+		groessen.put("small", "picture_small");
+		for (Map.Entry<String, String> g : groessen.entrySet()) {
+			String url = deezerArtist.path(g.getValue()).asString("");
+			if (!DEEZER_BILD.matcher(url).matches()) {
+				continue;
+			}
+			Optional<String> datei = bildSpeichern(nid, url);
+			if (datei.isPresent()) {
+				neu.add(datei.get());
+				ObjectNode bild = bilder.addObject();
+				bild.put("size", g.getKey());
+				bild.put("#text", drupal.baseUrl() + "/artist/" + nid + "/" + datei.get());
 			}
 		}
 		storage.verzeichnisZumLesen(Bereich.ARTIST, nid).ifPresent(verzeichnis -> {
@@ -314,40 +312,66 @@ public class ArtistAbgleich {
 		return Optional.of(name);
 	}
 
-	/** {@code update_taxonomy_terms}: nur ohne Genres; Tags klein, per Parameter (Drupal: SQL-Injection über {@code t()}). */
-	private boolean genresUebernehmen(int nid, JsonNode artistinfo) {
-		Integer terms = dsl.resultQuery("SELECT count(*) FROM term_node tn JOIN node n ON n.vid = tn.vid WHERE n.nid = ?", nid)
-				.fetchOne(0, Integer.class);
-		if (terms != null && terms > 0) {
+	/**
+	 * {@code update_taxonomy_terms}, Genres jetzt von MusicBrainz: nur ohne Genres; über {@code mxl_set_genres_on_artist}
+	 * auf unsere Genre-Liste abgebildet. MusicBrainz gestört: ohne Genres weiter (nächster Versuch in 120 Tagen).
+	 *
+	 * @return true, wenn der Artist dadurch Genres bekommen hat
+	 */
+	private boolean genresUebernehmen(int nid, String deezerName, @Nullable String gemerkteMbid) {
+		if (genreZahl(nid) > 0) {
 			return false;
 		}
-		List<String> tags = new ArrayList<>();
-		for (JsonNode tag : artistinfo.path("tags").path("tag")) {
-			String name = PhpText.klein(tag.path("name").asString(""));
-			if (!name.isEmpty()) {
-				tags.add(name);
+		List<String> genres;
+		try {
+			String mbid = gemerkteMbid;
+			if (mbid == null) {
+				mbid = musicBrainz.mbid(deezerName).orElse(null);
+				if (mbid == null) {
+					return false;
+				}
+				quelle.mbidMerken(nid, mbid);
 			}
+			genres = musicBrainz.genres(mbid).stream().map(PhpText::klein).toList();
 		}
-		if (tags.isEmpty()) {
+		catch (QuelleNichtErreichbarException e) {
+			log.warn("Artist-Abgleich nid {}: keine Genres ({})", nid, e.getMessage());
 			return false;
 		}
-		dsl.query("SELECT public.mxl_set_genres_on_artist(?::text[], ?)", (Object) tags.toArray(String[]::new), nid).execute();
-		return true;
+		if (genres.isEmpty()) {
+			return false;
+		}
+		dsl.query("SELECT public.mxl_set_genres_on_artist(?::text[], ?)", (Object) genres.toArray(String[]::new), nid).execute();
+		return genreZahl(nid) > 0;
 	}
 
-	/** {@code LastFmSimilarArtistFetcher}: Verknüpfungen neu, fehlende Artists anlegen. */
-	private void aehnlicheVerknuepfen(int nid, String titel, int jetzt) {
-		JsonNode liste = lastFm.aehnliche(titel);
+	private int genreZahl(int nid) {
+		Integer terms = dsl.resultQuery("SELECT count(*) FROM term_node tn JOIN node n ON n.vid = tn.vid WHERE n.nid = ?", nid)
+				.fetchOne(0, Integer.class);
+		return terms == null ? 0 : terms;
+	}
+
+	/**
+	 * {@code LastFmSimilarArtistFetcher}, jetzt aus Deezer {@code related}: Verknüpfungen neu; fehlende Artists anlegen,
+	 * wenn sie die Regeln der Erkennung erfüllen (Fan-Schwelle, Stoppliste) – das merkt Sets zur Neuerkennung vor.
+	 */
+	private void aehnlicheVerknuepfen(int nid, long deezerId, int jetzt) {
+		List<Deezer.Artist> liste = deezer.verwandte(deezerId);
 		dsl.query("DELETE FROM mischungxl_term_artist_artist WHERE nid_src = ?", nid).execute();
-		for (JsonNode aehnlich : liste) {
-			double match = aehnlich.path("match").asDouble(0);
-			String name = aehnlich.path("name").asString("");
-			if (match < MIN_AEHNLICHKEIT || name.isBlank()) {
-				continue;
+		for (int rang = 0; rang < Math.min(AEHNLICHE, liste.size()); rang++) {
+			Deezer.Artist aehnlich = liste.get(rang);
+			double match = 1.0 - rang * 0.05;
+			List<Integer> vorhanden = anlage.artistsMitName(aehnlich.name());
+			Integer ziel = null;
+			if (vorhanden.size() == 1) {
+				ziel = vorhanden.getFirst();
 			}
-			List<Integer> vorhanden = anlage.artistsMitName(name);
-			Integer ziel = vorhanden.size() == 1 ? vorhanden.getFirst()
-					: vorhanden.isEmpty() ? anlage.anlegen(name, 0, jetzt).orElse(null) : null;
+			else if (vorhanden.isEmpty() && erkennung.anlegbar(aehnlich)) {
+				ziel = anlage.anlegen(aehnlich.name(), 0, jetzt).orElse(null);
+				if (ziel != null) {
+					quelle.deezerMerken(ziel, aehnlich.id());
+				}
+			}
 			if (ziel == null || ziel == nid) {
 				continue;
 			}

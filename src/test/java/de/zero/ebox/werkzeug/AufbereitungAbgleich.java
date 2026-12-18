@@ -27,13 +27,13 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Werkzeug für den Abgleich der Set-Aufbereitung (E6/04), kein Test: rechnet die Aufbereitung für die Eingabezeilen
  * (JSON, wie {@code difftest/aufbereitung/abgleich.sh} sie exportiert) gegen eine bestehende Datenbank, jede Zeile in
- * einer zurückgerollten Transaktion, und schreibt eine JSON-Zeile je Set. Ohne Last.fm-Key.
+ * einer zurückgerollten Transaktion, und schreibt eine JSON-Zeile je Set. Ohne Anfragen an Deezer (wie Drupal mit gesperrtem Last.fm).
  * <p>
  * Aufruf (macht {@code abgleich.sh}): {@code ./mvnw test -Dtest=AufbereitungAbgleich -Dabgleich.ein=… -Dabgleich.aus=…
  * -Dspring.datasource.url=…}
  */
 @EnabledIfSystemProperty(named = "abgleich.ein", matches = ".+")
-@SpringBootTest(properties = { "spring.flyway.enabled=false", "ebox.lastfm.api-key=", "ebox.jobs.score.enabled=false" })
+@SpringBootTest(properties = { "spring.flyway.enabled=false", "ebox.artistquellen.aktiv=false", "ebox.jobs.score.enabled=false" })
 class AufbereitungAbgleich {
 
 	@Autowired

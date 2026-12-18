@@ -18,7 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import de.zero.ebox.artist.ArtistAnlage;
-import de.zero.ebox.artist.LastFm;
+import de.zero.ebox.artist.ArtistErkennung;
+import de.zero.ebox.artist.ArtistQuelle;
 import de.zero.ebox.node.PhpText;
 
 /**
@@ -52,7 +53,7 @@ public class SetAufbereitung {
 
 	/**
 	 * @param genres neue Genres (Vokabular Genres) oder null = unverändert
-	 * @param artistErkennungOffen Last.fm war nicht erreichbar; später erneut aufbereiten
+	 * @param artistErkennungOffen Deezer war nicht erreichbar; später erneut aufbereiten
 	 * @param neueArtists dabei angelegte Artists
 	 */
 	public record Ergebnis(String titel, String fulltitle, String replacetitle, long setcreated, List<Integer> artistnids,
@@ -69,14 +70,18 @@ public class SetAufbereitung {
 
 	private final ArtistAnlage artistAnlage;
 
-	private final LastFm lastFm;
+	private final ArtistErkennung erkennung;
+
+	private final ArtistQuelle quelle;
 
 	private final SetProperties properties;
 
-	public SetAufbereitung(DSLContext dsl, ArtistAnlage artistAnlage, LastFm lastFm, SetProperties properties) {
+	public SetAufbereitung(DSLContext dsl, ArtistAnlage artistAnlage, ArtistErkennung erkennung, ArtistQuelle quelle,
+			SetProperties properties) {
 		this.dsl = dsl;
 		this.artistAnlage = artistAnlage;
-		this.lastFm = lastFm;
+		this.erkennung = erkennung;
+		this.quelle = quelle;
 		this.properties = properties;
 	}
 
@@ -135,8 +140,13 @@ public class SetAufbereitung {
 					if (!artistAnlage.artistsMitName(name).isEmpty()) {
 						continue;
 					}
-					switch (lastFm.gibtEs(name)) {
-						case GEFUNDEN -> artistAnlage.anlegen(name, 0, (int) jetzt.getEpochSecond()).ifPresent(neueArtists::add);
+					ArtistErkennung.Pruefung pruefung = erkennung.pruefe(name);
+					switch (pruefung.ergebnis()) {
+						// angelegt wird der bereinigte Name (ohne „live“ usw.); gibt es ihn schon, lehnt anlegen ab
+						case GEFUNDEN -> artistAnlage.anlegen(pruefung.name(), 0, (int) jetzt.getEpochSecond()).ifPresent(nid -> {
+							neueArtists.add(nid);
+							quelle.deezerMerken(nid, pruefung.deezer().id());
+						});
 						case NICHT_ERREICHBAR -> offen = true;
 						case NICHT_GEFUNDEN -> {
 						}

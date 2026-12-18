@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import de.zero.ebox.FakeLastFm;
+import de.zero.ebox.FakeArtistQuellen;
 import de.zero.ebox.SeededLegacyDatabaseTestConfiguration;
 
 /** Block A mit eingeschaltetem Schalter; der Zeitplan ist aus ("-"), der Test ruft den Lauf selbst auf. */
@@ -19,12 +19,12 @@ import de.zero.ebox.SeededLegacyDatabaseTestConfiguration;
 @Import(SeededLegacyDatabaseTestConfiguration.class)
 class SetAufbereitungJobIntegrationTest {
 
-	static final FakeLastFm LASTFM = new FakeLastFm();
+	static final FakeArtistQuellen QUELLEN = new FakeArtistQuellen();
 
 	@DynamicPropertySource
-	static void lastFm(DynamicPropertyRegistry registry) {
-		registry.add("ebox.lastfm.url", LASTFM::url);
-		registry.add("ebox.lastfm.api-key", () -> "test-key");
+	static void quellen(DynamicPropertyRegistry registry) {
+		registry.add("ebox.artistquellen.deezer-url", QUELLEN::basis);
+		registry.add("ebox.artistquellen.musicbrainz-url", QUELLEN::basis);
 	}
 
 	@Autowired
@@ -35,7 +35,7 @@ class SetAufbereitungJobIntegrationTest {
 
 	@AfterEach
 	void zuruecksetzen() {
-		LASTFM.gestoert(false);
+		QUELLEN.zuruecksetzen();
 		dsl.query("UPDATE mischungxl_nodes SET need_update = false, fulltitle = 'Velvet Orbit - Slow Motion Sunday 015' WHERE nid = 2007").execute();
 		dsl.query("UPDATE mischungxl_nodes SET need_update = false, fulltitle = 'Oskar Brandt - Horizonte 077' WHERE nid = 2006").execute();
 		dsl.query("UPDATE node SET title = 'velvet orbit - slow motion sunday 015' WHERE nid = 2007").execute();
@@ -46,22 +46,22 @@ class SetAufbereitungJobIntegrationTest {
 
 	@Test
 	void bereitetSetsMitNeedUpdateAufUndStelltOffeneZurueck() {
-		// 2007: Titel mit bekanntem Artist; 2006: unbekannter Artist, Last.fm gestört
+		// 2007: Titel mit bekanntem Artist; 2006: unbekannter Artist, Deezer gestört
 		dsl.query("UPDATE mischungxl_nodes SET need_update = true, fulltitle = 'Quarzwerk - Slow Motion Sunday 016' WHERE nid = 2007").execute();
 		dsl.query("UPDATE node SET title = 'quarzwerk - slow motion sunday 016' WHERE nid = 2007").execute();
 		dsl.query("UPDATE mischungxl_nodes SET need_update = true, fulltitle = 'Kai Wellenreiter - Horizonte 078' WHERE nid = 2006").execute();
 		dsl.query("UPDATE node SET title = 'kai wellenreiter - horizonte 078' WHERE nid = 2006").execute();
-		LASTFM.gestoert(true);
+		QUELLEN.deezerGestoert(true);
 
 		job.laufen();
 
 		assertThat(dsl.resultQuery("SELECT need_update, artistnids::text, replacetitle FROM mischungxl_nodes WHERE nid = 2007")
 				.fetchOne().intoList()).containsExactly(false, "{1006}", "${1006} - slow motion sunday 016");
 		assertThat(dsl.resultQuery("SELECT need_update FROM mischungxl_nodes WHERE nid = 2006").fetchOne(0, Boolean.class))
-				.as("Last.fm gestört: bleibt vorgemerkt").isTrue();
+				.as("Deezer gestört: bleibt vorgemerkt").isTrue();
 
-		LASTFM.gestoert(false);
-		LASTFM.artist("Kai Wellenreiter");
+		QUELLEN.deezerGestoert(false);
+		QUELLEN.artist("Kai Wellenreiter", 500);
 		job.laufen();
 		assertThat(dsl.resultQuery("SELECT need_update FROM mischungxl_nodes WHERE nid = 2006").fetchOne(0, Boolean.class))
 				.as("eine Stunde zurückgestellt").isTrue();

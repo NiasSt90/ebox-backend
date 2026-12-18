@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Map;
 
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
@@ -17,17 +16,17 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import de.zero.ebox.FakeLastFm;
+import de.zero.ebox.FakeArtistQuellen;
 import de.zero.ebox.SeededLegacyDatabaseTestConfiguration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Block B für Artist 1006 (quarzwerk, an Set 2005) gegen Fake-Last.fm und Fake-Deezer. */
+/** Block B für Artist 1006 (quarzwerk, an Set 2005) gegen Fake-Deezer und Fake-MusicBrainz. */
 @SpringBootTest(properties = "ebox.drupal.base-url=https://www.dj-junkies.de")
 @Import(SeededLegacyDatabaseTestConfiguration.class)
 class ArtistAbgleichIntegrationTest {
 
-	static final FakeLastFm LASTFM = new FakeLastFm();
+	static final FakeArtistQuellen QUELLEN = new FakeArtistQuellen();
 
 	static final Path STORAGE;
 
@@ -42,9 +41,9 @@ class ArtistAbgleichIntegrationTest {
 
 	@DynamicPropertySource
 	static void konfiguration(DynamicPropertyRegistry registry) {
-		registry.add("ebox.lastfm.url", LASTFM::url);
-		registry.add("ebox.lastfm.api-key", () -> "test-key");
-		registry.add("ebox.deezer.url", LASTFM::basis);
+		registry.add("ebox.artistquellen.deezer-url", QUELLEN::basis);
+		registry.add("ebox.artistquellen.musicbrainz-url", QUELLEN::basis);
+		registry.add("ebox.artistquellen.musicbrainz-abstand", () -> "0ms");
 		registry.add("ebox.storage.root", STORAGE::toString);
 	}
 
@@ -56,7 +55,8 @@ class ArtistAbgleichIntegrationTest {
 
 	@AfterEach
 	void zuruecksetzen() {
-		LASTFM.zuruecksetzen();
+		QUELLEN.zuruecksetzen();
+		dsl.query("DELETE FROM ebox.artist_quelle").execute();
 		dsl.query("DELETE FROM mischungxl_term_artist_artist WHERE nid_src = 1006 OR nid_dst > 2020").execute();
 		dsl.query("DELETE FROM node_comment_statistics WHERE nid > 2020").execute();
 		dsl.query("DELETE FROM node_revisions WHERE nid > 2020").execute();
@@ -80,28 +80,59 @@ class ArtistAbgleichIntegrationTest {
 	@Test
 	void abgleichMitBildernGenresUndAehnlichen() throws IOException {
 		dsl.query("DELETE FROM term_node WHERE nid = 1006").execute();
-		LASTFM.artist("Quarzwerk", "Techno", "Minimal");
-		LASTFM.aehnliche("quarzwerk", Map.of("Nova Kestrel", 0.8, "Ganz Neue Crew", 0.6, "Zu Fern", 0.3));
+		long deezerId = QUELLEN.artist("Quarzwerk", 500);
+		QUELLEN.genres("Quarzwerk", "techno", "minimal");
+		QUELLEN.artist("Nova Kestrel", 2000);
+		QUELLEN.artist("Ganz Neue Crew", 50);
+		QUELLEN.artist("Zu Wenig Fans", 3);
+		QUELLEN.artist("Radio", 4_000_000);
+		QUELLEN.verwandte("Quarzwerk", "Nova Kestrel", "Ganz Neue Crew", "Zu Wenig Fans", "Radio");
 
 		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.ABGEGLICHEN);
 
 		var a = dsl.resultQuery("SELECT * FROM mischungxl_artist_nodes WHERE nid = 1006").fetchOneMap();
 		JsonNode info = JsonMapper.builder().build().readTree((String) a.get("lastfm_artistinfo"));
+		assertThat(info.path("name").asString()).as("Last.fm-Format bleibt: name, image[]").isEqualTo("Quarzwerk");
 		assertThat(info.path("image").findValuesAsString("#text")).containsExactly(
 				"https://www.dj-junkies.de/artist/1006/1000x1000-000000-80-0-0.jpg",
 				"https://www.dj-junkies.de/artist/1006/500x500-000000-80-0-0.jpg",
 				"https://www.dj-junkies.de/artist/1006/250x250-000000-80-0-0.jpg",
 				"https://www.dj-junkies.de/artist/1006/56x56-000000-80-0-0.jpg");
+		assertThat(info.path("image").findValuesAsString("size")).containsExactly("mega", "extralarge", "large", "small");
 		assertThat(STORAGE.resolve("artistnodes/1006/56x56-000000-80-0-0.jpg")).exists();
 		assertThat(a).containsEntry("lastfm_img_local", true).containsEntry("lastfm_artistname", "Quarzwerk")
 				.containsEntry("lastfm_errorcount", (short) 0);
 		assertThat((Integer) a.get("lastfm_nexttry")).isGreaterThan((int) Instant.now().getEpochSecond() + 119 * 86400);
 		assertThat(dsl.resultQuery("""
 				SELECT td.name FROM term_node tn JOIN term_data td USING (tid) WHERE tn.nid = 1006 ORDER BY 1""")
-				.fetch(0, String.class)).as("Genres aus den Tags").contains("techno", "minimal");
+				.fetch(0, String.class)).as("Genres von MusicBrainz").contains("techno", "minimal");
 		assertThat(dsl.resultQuery("""
-				SELECT n.title FROM mischungxl_term_artist_artist t JOIN node n ON n.nid = t.nid_dst WHERE t.nid_src = 1006 ORDER BY 1""")
-				.fetch(0, String.class)).containsExactly("ganz neue crew", "nova kestrel");
+				SELECT n.title || ' ' || t.match FROM mischungxl_term_artist_artist t JOIN node n ON n.nid = t.nid_dst
+				 WHERE t.nid_src = 1006 ORDER BY t.match DESC""").fetch(0, String.class))
+				.as("Ähnlichkeit aus dem Rang; zu wenig Fans und Stoppliste werden nicht angelegt")
+				.containsExactly("nova kestrel 1", "ganz neue crew 0.95");
+		var quelle = dsl.resultQuery("SELECT deezer_id, mbid FROM ebox.artist_quelle WHERE nid = 1006").fetchOne();
+		assertThat(quelle.get(0, Long.class)).isEqualTo(deezerId);
+		assertThat(quelle.get(1, String.class)).isNotBlank();
+		assertThat(dsl.fetchExists(dsl.selectOne().from("ebox.artist_quelle aq JOIN node n ON n.nid = aq.nid")
+				.where("n.title = 'ganz neue crew' AND aq.deezer_id IS NOT NULL"))).as("neuer Artist mit Deezer-ID").isTrue();
+	}
+
+	@Test
+	void gemerkteDeezerIdStattSucheUndBioBleibt() {
+		QUELLEN.artist("Quarzwerk", 500);
+		dsl.query("UPDATE mischungxl_artist_nodes SET lastfm_artistinfo = ? WHERE nid = 1006",
+				"{\"name\":\"Quarzwerk\",\"bio\":{\"summary\":\"Alte Bio von Last.fm\"},\"image\":[]}").execute();
+		abgleich.abgleichen(1006);
+		int suchen = QUELLEN.anfragen("suche");
+
+		abgleich.abgleichen(1006);
+
+		assertThat(QUELLEN.anfragen("suche")).as("zweiter Abgleich über die gemerkte ID").isEqualTo(suchen);
+		assertThat(QUELLEN.anfragen("artist")).isEqualTo(1);
+		String info = dsl.resultQuery("SELECT lastfm_artistinfo FROM mischungxl_artist_nodes WHERE nid = 1006").fetchOne(0, String.class);
+		assertThat(JsonMapper.builder().build().readTree(info).path("bio").path("summary").asString())
+				.isEqualTo("Alte Bio von Last.fm");
 	}
 
 	@Test
@@ -109,9 +140,8 @@ class ArtistAbgleichIntegrationTest {
 		Path verzeichnis = Files.createDirectories(STORAGE.resolve("artistnodes/1006"));
 		Files.write(verzeichnis.resolve("500x500-000000-80-0-0.jpg"), new byte[0]);
 		Files.write(verzeichnis.resolve("250x250-000000-80-0-0.jpg"), new byte[0]);
-		LASTFM.artist("Quarzwerk");
-		LASTFM.aehnliche("quarzwerk", Map.of());
-		LASTFM.leeresBild("250x250-000000-80-0-0.jpg");
+		QUELLEN.artist("Quarzwerk", 500);
+		QUELLEN.leeresBild("250x250-000000-80-0-0.jpg");
 
 		abgleich.abgleichen(1006);
 
@@ -123,44 +153,37 @@ class ArtistAbgleichIntegrationTest {
 	}
 
 	@Test
-	void ohneLastFmZugangNurDeezerBilderOhneFehlerzaehlung() throws IOException {
-		LASTFM.artist("Quarzwerk");
-		LASTFM.proErforderlich(true);
-		dsl.query("UPDATE mischungxl_artist_nodes SET lastfm_errorcount = 2, lastfm_artistname = 'Quarzwerk' WHERE nid = 1006").execute();
-
-		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.OHNE_LASTFM);
-
-		var a = dsl.resultQuery("SELECT * FROM mischungxl_artist_nodes WHERE nid = 1006").fetchOneMap();
-		assertThat(a).as("Fehlerzahl bleibt, kein Störungs-Takt").containsEntry("lastfm_errorcount", (short) 2)
-				.containsEntry("lastfm_img_local", true).containsEntry("lastfm_artistname", "Quarzwerk");
-		assertThat((Integer) a.get("lastfm_nexttry")).isGreaterThan((int) Instant.now().getEpochSecond() + 119 * 86400);
-		JsonNode info = JsonMapper.builder().build().readTree((String) a.get("lastfm_artistinfo"));
-		assertThat(info.path("image").findValuesAsString("#text")).hasSize(4)
-				.allMatch(url -> url.startsWith("https://www.dj-junkies.de/artist/1006/"));
-		assertThat(STORAGE.resolve("artistnodes/1006/56x56-000000-80-0-0.jpg")).isNotEmptyFile();
-	}
-
-	@Test
-	void bestehendeGenresBleiben() {
-		LASTFM.artist("Quarzwerk", "Trance");
-		LASTFM.aehnliche("quarzwerk", Map.of());
+	void bestehendeGenresBleibenOhneMusicBrainz() {
+		QUELLEN.artist("Quarzwerk", 500);
+		QUELLEN.genres("Quarzwerk", "trance");
 
 		abgleich.abgleichen(1006);
 
 		assertThat(dsl.resultQuery("SELECT tid FROM term_node WHERE nid = 1006").fetch(0, Integer.class)).containsExactly(118);
+		assertThat(QUELLEN.anfragen("musicbrainz-suche")).isZero();
+	}
+
+	@Test
+	void musicBrainzGestoertOhneGenresAberAbgeglichen() {
+		dsl.query("DELETE FROM term_node WHERE nid = 1006").execute();
+		QUELLEN.artist("Quarzwerk", 500);
+		QUELLEN.musicbrainzGestoert(true);
+
+		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.ABGEGLICHEN);
+		assertThat(dsl.resultQuery("SELECT count(*) FROM term_node WHERE nid = 1006").fetchOne(0, Integer.class)).isZero();
 	}
 
 	@Test
 	void stoerungUndNichtGefunden() {
-		LASTFM.gestoert(true);
+		QUELLEN.deezerGestoert(true);
 		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.GESTOERT);
 		var a = dsl.resultQuery("SELECT lastfm_errorcount, lastfm_nexttry FROM mischungxl_artist_nodes WHERE nid = 1006").fetchOne();
 		assertThat(a.get(0, Integer.class)).isEqualTo(1);
 		assertThat(a.get(1, Integer.class)).isBetween((int) Instant.now().getEpochSecond() + 3500,
 				(int) Instant.now().getEpochSecond() + 3700);
 
-		LASTFM.gestoert(false);
-		assertThat(abgleich.abgleichen(1006)).as("Last.fm kennt quarzwerk nicht").isEqualTo(ArtistAbgleich.Ergebnis.NICHT_GEFUNDEN);
+		QUELLEN.deezerGestoert(false);
+		assertThat(abgleich.abgleichen(1006)).as("Deezer kennt quarzwerk nicht").isEqualTo(ArtistAbgleich.Ergebnis.NICHT_GEFUNDEN);
 		assertThat(dsl.resultQuery("SELECT lastfm_errorcount FROM mischungxl_artist_nodes WHERE nid = 1006").fetchOne(0, Integer.class))
 				.isEqualTo(2);
 	}

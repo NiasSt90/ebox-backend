@@ -15,25 +15,25 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import de.zero.ebox.FakeLastFm;
+import de.zero.ebox.FakeArtistQuellen;
 import de.zero.ebox.SeededLegacyDatabaseTestConfiguration;
 import de.zero.ebox.set.SetAufbereitung.Eingabe;
 import de.zero.ebox.set.SetAufbereitung.Ergebnis;
 
 /**
  * Erwartungen aus Drupals {@code mischungxl_node_preprocess} auf demselben Seed (Orakel-Skript im mischungxl-Container,
- * Last.fm blockiert); Zeitzone Europe/Berlin wie Drupal.
+ * Last.fm blockiert, hier Deezer als Fake); Zeitzone Europe/Berlin wie Drupal.
  */
 @SpringBootTest
 @Import(SeededLegacyDatabaseTestConfiguration.class)
 class SetAufbereitungIntegrationTest {
 
-	static final FakeLastFm LASTFM = new FakeLastFm();
+	static final FakeArtistQuellen QUELLEN = new FakeArtistQuellen();
 
 	@DynamicPropertySource
-	static void lastFm(DynamicPropertyRegistry registry) {
-		registry.add("ebox.lastfm.url", LASTFM::url);
-		registry.add("ebox.lastfm.api-key", () -> "test-key");
+	static void quellen(DynamicPropertyRegistry registry) {
+		registry.add("ebox.artistquellen.deezer-url", QUELLEN::basis);
+		registry.add("ebox.artistquellen.musicbrainz-url", QUELLEN::basis);
 	}
 
 	@Autowired
@@ -44,7 +44,8 @@ class SetAufbereitungIntegrationTest {
 
 	@AfterEach
 	void aufraeumen() {
-		LASTFM.zuruecksetzen();
+		QUELLEN.zuruecksetzen();
+		dsl.query("DELETE FROM ebox.artist_quelle").execute();
 		dsl.query("DELETE FROM node_revisions WHERE nid IN (SELECT nid FROM node WHERE type = 'mischungxlartist' AND nid > 2020)").execute();
 		dsl.query("DELETE FROM node_comment_statistics WHERE nid IN (SELECT nid FROM node WHERE type = 'mischungxlartist' AND nid > 2020)").execute();
 		dsl.query("DELETE FROM mischungxl_artist_nodes WHERE nid > 2020").execute();
@@ -80,7 +81,7 @@ class SetAufbereitungIntegrationTest {
 	}
 
 	@Test
-	void unbekannterArtistOhneLastFmTreffer() {
+	void unbekannterArtistOhneDeezerTreffer() {
 		Ergebnis e = aufbereitung.aufbereiten(neu("Unbekannter Kuenstler - Live 2024-05-01"));
 
 		assertThat(e.titel()).isEqualTo("unbekannter kuenstler - live");
@@ -114,8 +115,8 @@ class SetAufbereitungIntegrationTest {
 	}
 
 	@Test
-	void neuerArtistNachLastFmTreffer() {
-		LASTFM.artist("Kai Wellenreiter");
+	void neuerArtistNachDeezerTreffer() {
+		long deezerId = QUELLEN.artist("Kai Wellenreiter", 500);
 
 		Ergebnis e = aufbereitung.aufbereiten(neu("Kai Wellenreiter - Sommerset 2023-07-01"));
 
@@ -127,11 +128,36 @@ class SetAufbereitungIntegrationTest {
 		assertThat(dsl.resultQuery("SELECT n.title, n.uid, n.status, n.comment, an.artisttype, an.djid IS NOT NULL "
 				+ "FROM node n JOIN mischungxl_artist_nodes an USING (nid) WHERE nid = ?", nid).fetchOne().intoList())
 				.containsExactly("kai wellenreiter", 0, 1, 0, "normal", true);
+		assertThat(dsl.resultQuery("SELECT deezer_id FROM ebox.artist_quelle WHERE nid = ?", nid).fetchOne(0, Long.class))
+				.as("Deezer-ID gemerkt").isEqualTo(deezerId);
 	}
 
 	@Test
-	void lastFmGestoertLaesstErkennungOffen() {
-		LASTFM.gestoert(true);
+	void endungWirdVorDerSucheAbgeschnitten() {
+		QUELLEN.artist("Kai Wellenreiter", 500);
+
+		Ergebnis e = aufbereitung.aufbereiten(neu("Kai Wellenreiter Live - Sommerset"));
+
+		assertThat(e.neueArtists()).hasSize(1);
+		assertThat(dsl.resultQuery("SELECT title FROM node WHERE nid = ?", e.neueArtists().getFirst()).fetchOne(0, String.class))
+				.isEqualTo("kai wellenreiter");
+		assertThat(e.artistnids()).containsExactly(e.neueArtists().getFirst());
+	}
+
+	@Test
+	void zuWenigFansWirdNichtAngelegt() {
+		QUELLEN.artist("Kai Wellenreiter", 9);
+
+		Ergebnis e = aufbereitung.aufbereiten(neu("Kai Wellenreiter - Sommerset"));
+
+		assertThat(e.neueArtists()).isEmpty();
+		assertThat(e.artistErkennungOffen()).isFalse();
+	}
+
+
+	@Test
+	void deezerGestoertLaesstErkennungOffen() {
+		QUELLEN.deezerGestoert(true);
 
 		Ergebnis e = aufbereitung.aufbereiten(neu("Kai Wellenreiter - Sommerset"));
 
@@ -140,19 +166,8 @@ class SetAufbereitungIntegrationTest {
 	}
 
 	@Test
-	void ohneLastFmZugangBleibtNichtsOffen() {
-		LASTFM.artist("Kai Wellenreiter");
-		LASTFM.proErforderlich(true);
-
-		Ergebnis e = aufbereitung.aufbereiten(neu("Kai Wellenreiter - Sommerset"));
-
-		assertThat(e.artistErkennungOffen()).as("wie ohne API-Key: sonst bleibt need_update für immer stehen").isFalse();
-		assertThat(e.neueArtists()).isEmpty();
-	}
-
-	@Test
 	void unzulaessigerNameWirdNichtAngelegt() {
-		LASTFM.artist("Señor Kranich");
+		QUELLEN.artist("Señor Kranich", 500);
 
 		Ergebnis e = aufbereitung.aufbereiten(neu("Señor Kranich - Set"));
 

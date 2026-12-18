@@ -93,6 +93,7 @@ public class ArtistBereinigung {
 				 WHERE artistnids && ARRAY[?]::integer[]""", nid, nid).execute();
 		dsl.query("DELETE FROM mischungxl_term_artist_artist WHERE nid_src = ? OR nid_dst = ?", nid, nid).execute();
 		dsl.query("DELETE FROM mischungxl_artist_nodes WHERE nid = ?", nid).execute();
+		dsl.query("DELETE FROM ebox.artist_quelle WHERE nid = ?", nid).execute();
 		// node_delete und nodeapi 'delete' der aktiven Module
 		for (String tabelle : List.of("node", "node_revisions", "node_access", "term_node", "comments",
 				"node_comment_statistics", "nodevote")) {

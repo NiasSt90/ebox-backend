@@ -53,9 +53,11 @@ ebox:
   sets:
     # Zeitzone des Aufnahmedatums (Mitternacht), wie Drupal
     zeitzone: ${EBOX_SETS_ZEITZONE:Europe/Berlin}
-  lastfm:
-    # API-Key für Last.fm (neue Artists beim Anlegen erkennen, Artist-Abgleich); leer = ohne Last.fm
-    api-key: ${EBOX_LASTFM_API_KEY:}
+  artistquellen:
+    # Deezer und MusicBrainz statt Last.fm (E6/21): neue Artists beim Anlegen erkennen, Artist-Abgleich (Block B).
+    # false = keine Anfragen nach außen (lokal ohne Netz); weitere Werte siehe ArtistQuellenProperties.
+    aktiv: ${EBOX_ARTISTQUELLEN_AKTIV:true}
+    fan-schwelle: ${EBOX_ARTISTQUELLEN_FAN_SCHWELLE:10}
   jobs:
     score:
       # Block C (Score-Neuaufbau). Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=C abgibt.
@@ -67,7 +69,7 @@ ebox:
       enabled: ${EBOX_JOBS_SETAUFBEREITUNG_ENABLED:false}
       cron: ${EBOX_JOBS_SETAUFBEREITUNG_CRON:30 * * * * *}
     artistabgleich:
-      # Block B (Last.fm/Deezer), jede Minute. Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=B abgibt (S6b, E6/18).
+      # Block B (Deezer/MusicBrainz), jede Minute. Nur einschalten, wenn Drupal ihn per MXL_JOBS_DISABLED=B abgibt (S6b, E6/18).
       enabled: ${EBOX_JOBS_ARTISTABGLEICH_ENABLED:false}
       cron: ${EBOX_JOBS_ARTISTABGLEICH_CRON:15 * * * * *}
     cleanup:
