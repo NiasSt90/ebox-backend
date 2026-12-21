@@ -10,12 +10,9 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -56,12 +53,6 @@ public class ArtistAbgleich {
 
 	/** So viele ähnliche Artists aus {@code related}; Ähnlichkeit aus dem Rang: 1,0; 0,95; … 0,55. */
 	static final int AEHNLICHE = 10;
-
-	/** Platzhalterbilder von Deezer ({@code ArtistImageFetcher}). */
-	private static final Set<String> BILDER_GESPERRT = Set.of("c5de683e94800f46afe55d5c47bb6b3e",
-			"e90e22f0f36703ae3a48bf978232938b", "b9bb96540648f9a7093710fb00617985", "26d60350c97980a3535682630e0a2afe",
-			"b1f6063d1919b507c05c4eafd5ebcbd8", "069fa49fb8448d7d8355e09a66bd7573", "3f84b83664cefe811c4758165f91ec89",
-			"7495541663c374be672ab9f761d858a1");
 
 	private static final Pattern DEEZER_BILD = Pattern.compile("^https?://.*/images/artist/[^/]+/[^/]+$");
 
@@ -298,11 +289,11 @@ public class ArtistAbgleich {
 		Storage.pruefeName(name);
 		Optional<byte[]> vorhanden = storage.verzeichnisZumLesen(Bereich.ARTIST, nid).map(v -> v.resolve(name))
 				.filter(Files::isRegularFile).map(ArtistAbgleich::lesen);
-		if (vorhanden.isPresent() && vorhanden.get().length > 0 && !BILDER_GESPERRT.contains(md5(vorhanden.get()))) {
+		if (vorhanden.isPresent() && !Deezer.istPlatzhalter(vorhanden.get())) {
 			return Optional.of(name);
 		}
 		byte[] bild = holen(URI.create(url));
-		if (bild.length == 0 || BILDER_GESPERRT.contains(md5(bild))) {
+		if (Deezer.istPlatzhalter(bild)) {
 			return Optional.empty();
 		}
 		Path ziel = storage.dateiZumSchreiben(Bereich.ARTIST, nid, name);
@@ -416,14 +407,6 @@ public class ArtistAbgleich {
 		}
 	}
 
-	private static String md5(byte[] daten) {
-		try {
-			return HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(daten));
-		}
-		catch (NoSuchAlgorithmException e) {
-			throw new IllegalStateException(e);
-		}
-	}
 
 	private static int jetzt() {
 		return (int) Instant.now().getEpochSecond();

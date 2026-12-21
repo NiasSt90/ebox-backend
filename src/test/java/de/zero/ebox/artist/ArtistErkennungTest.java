@@ -55,6 +55,13 @@ class ArtistErkennungTest {
 	}
 
 	@Test
+	void ohneEchtesBildNicht() {
+		long id = QUELLEN.artist("Kein Bild Crew", 5000);
+		QUELLEN.ohneBild(id);
+		assertThat(pruefe("kein bild crew").ergebnis()).isEqualTo(Ergebnis.NICHT_GEFUNDEN);
+	}
+
+	@Test
 	void stopplisteAuchMitVielenFans() {
 		QUELLEN.artist("Radio", 4_000_000);
 		QUELLEN.artist("Global Radio", 50_000);

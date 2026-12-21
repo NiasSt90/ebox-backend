@@ -44,6 +44,8 @@ public final class FakeArtistQuellen {
 
 	private final Set<String> leereBilder = ConcurrentHashMap.newKeySet();
 
+	private final Set<Long> ohneBild = ConcurrentHashMap.newKeySet();
+
 	private final Map<String, AtomicInteger> anfragen = new ConcurrentHashMap<>();
 
 	private volatile boolean deezerGestoert;
@@ -61,7 +63,8 @@ public final class FakeArtistQuellen {
 		server.createContext("/artist/", this::deezerArtist);
 		server.createContext("/images/artist/", ex -> {
 			String pfad = ex.getRequestURI().getPath();
-			antworten(ex, 200, leereBilder.contains(pfad.substring(pfad.lastIndexOf('/') + 1)) ? "" : "BILD " + pfad);
+			boolean ohne = ohneBild.stream().anyMatch(id -> pfad.contains("/abc" + id + "/"));
+			antworten(ex, 200, ohne || leereBilder.contains(pfad.substring(pfad.lastIndexOf('/') + 1)) ? "" : "BILD " + pfad);
 		});
 		server.createContext("/ws/2/artist/", this::musicBrainz);
 		server.start();
@@ -187,6 +190,11 @@ public final class FakeArtistQuellen {
 		this.musicbrainzGestoert = gestoert;
 	}
 
+	/** Alle Bilder dieses Artists kommen leer (Deezer hat kein Bild). */
+	public void ohneBild(long deezerId) {
+		ohneBild.add(deezerId);
+	}
+
 	/** Die Deezer-Bilder mit diesem Dateinamen kommen mit HTTP 200, aber leer. */
 	public void leeresBild(String dateiname) {
 		leereBilder.add(dateiname);
@@ -203,6 +211,7 @@ public final class FakeArtistQuellen {
 		verwandte.clear();
 		genres.clear();
 		leereBilder.clear();
+		ohneBild.clear();
 		anfragen.clear();
 		deezerGestoert = false;
 		musicbrainzGestoert = false;

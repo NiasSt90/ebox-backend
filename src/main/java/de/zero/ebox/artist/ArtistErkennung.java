@@ -17,8 +17,9 @@ import de.zero.ebox.node.PhpText;
 
 /**
  * Gibt es einen Namen aus einem Set-Titel als Artist? Statt Last.fm über die Deezer-Suche (E6/21, Messung auf dem
- * Prod-Dump): Namensähnlichkeit > 70 % ({@code similar_text}), mindestens {@code fan-schwelle} Fans, Einzelwörter nur bei
- * exakt gleichem Namen; Namen der Stoppliste nie, Endungen wie „live“ oder „presents“ vorher abgeschnitten.
+ * Prod-Dump): Namensähnlichkeit > 70 % ({@code similar_text}), mindestens {@code fan-schwelle} Fans, ein echtes Bild bei
+ * Deezer, Einzelwörter nur bei exakt gleichem Namen; Namen der Stoppliste nie, Endungen wie „live“ oder „presents“ vorher
+ * abgeschnitten.
  */
 @Component
 @EnableConfigurationProperties(ArtistQuellenProperties.class)
@@ -67,25 +68,26 @@ public class ArtistErkennung {
 		if (name.isEmpty()) {
 			return Pruefung.NICHT_GEFUNDEN;
 		}
-		List<Deezer.Artist> treffer;
 		try {
-			treffer = deezer.suche(name.get(), SUCHTREFFER);
+			List<Deezer.Artist> treffer = deezer.suche(name.get(), SUCHTREFFER);
+			return bester(name.get(), treffer).filter(a -> passt(name.get(), a)).filter(deezer::hatBild)
+					.map(a -> new Pruefung(Ergebnis.GEFUNDEN, name.get(), a)).orElse(Pruefung.NICHT_GEFUNDEN);
 		}
 		catch (QuelleNichtErreichbarException e) {
 			log.warn("Artist-Erkennung: {}", e.getMessage());
 			return Pruefung.NICHT_ERREICHBAR;
 		}
-		return bester(name.get(), treffer).filter(a -> passt(name.get(), a))
-				.map(a -> new Pruefung(Ergebnis.GEFUNDEN, name.get(), a)).orElse(Pruefung.NICHT_GEFUNDEN);
 	}
 
 	/**
 	 * Darf ein Deezer-Artist (z. B. aus {@code related}) neu angelegt werden? Gleiche Regeln wie bei der Erkennung, nur
 	 * ohne Suche.
+	 *
+	 * @throws QuelleNichtErreichbarException wenn das Bild nicht geprüft werden kann
 	 */
 	public boolean anlegbar(Deezer.Artist artist) {
 		String name = PhpText.klein(artist.name()).strip();
-		return !aufStoppliste(name) && artist.fans() >= properties.fanSchwelle();
+		return !aufStoppliste(name) && artist.fans() >= properties.fanSchwelle() && deezer.hatBild(artist);
 	}
 
 	/** Klein, Endungen abgeschnitten; leer, wenn nichts übrig bleibt oder der Name auf der Stoppliste steht. */

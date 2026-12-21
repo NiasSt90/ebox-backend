@@ -86,7 +86,8 @@ class ArtistAbgleichIntegrationTest {
 		QUELLEN.artist("Ganz Neue Crew", 50);
 		QUELLEN.artist("Zu Wenig Fans", 3);
 		QUELLEN.artist("Radio", 4_000_000);
-		QUELLEN.verwandte("Quarzwerk", "Nova Kestrel", "Ganz Neue Crew", "Zu Wenig Fans", "Radio");
+		QUELLEN.ohneBild(QUELLEN.artist("Ohne Bild Crew", 5000));
+		QUELLEN.verwandte("Quarzwerk", "Nova Kestrel", "Ganz Neue Crew", "Zu Wenig Fans", "Radio", "Ohne Bild Crew");
 
 		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.ABGEGLICHEN);
 
@@ -109,7 +110,7 @@ class ArtistAbgleichIntegrationTest {
 		assertThat(dsl.resultQuery("""
 				SELECT n.title || ' ' || t.match FROM mischungxl_term_artist_artist t JOIN node n ON n.nid = t.nid_dst
 				 WHERE t.nid_src = 1006 ORDER BY t.match DESC""").fetch(0, String.class))
-				.as("Ähnlichkeit aus dem Rang; zu wenig Fans und Stoppliste werden nicht angelegt")
+				.as("Ähnlichkeit aus dem Rang; zu wenig Fans, Stoppliste und ohne Bild werden nicht angelegt")
 				.containsExactly("nova kestrel 1", "ganz neue crew 0.95");
 		var quelle = dsl.resultQuery("SELECT deezer_id, mbid FROM ebox.artist_quelle WHERE nid = 1006").fetchOne();
 		assertThat(quelle.get(0, Long.class)).isEqualTo(deezerId);
