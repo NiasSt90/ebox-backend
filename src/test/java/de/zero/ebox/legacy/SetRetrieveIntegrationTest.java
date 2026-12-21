@@ -55,6 +55,22 @@ class SetRetrieveIntegrationTest {
 	}
 
 	@Test
+	void djReihenfolgeWieGespeichertHauptDjVorn() {
+		// 2004: „Ilka Sommer b2b Nova Kestrel“; gespeichert in Titel-Reihenfolge, nicht nach nid
+		Integer[] bisher = dsl.resultQuery("SELECT artistnids FROM mischungxl_nodes WHERE nid = 2004").fetchOne(0, Integer[].class);
+		dsl.query("UPDATE mischungxl_nodes SET artistnids = '{1004,1001,1004}' WHERE nid = 2004").execute();
+		try {
+			Map<String, Object> set = retrieve("2004?token=devtokennutzer");
+			assertThat(set.get("artists")).as("Dubletten weg, Reihenfolge bleibt").isEqualTo(List.of(
+					Map.of("djid", 4, "artistnid", 1004), Map.of("djid", 1, "artistnid", 1001)));
+			assertThat(((Map<?, ?>) set.get("dj")).get("name")).isEqualTo("ilka sommer");
+		}
+		finally {
+			dsl.query("UPDATE mischungxl_nodes SET artistnids = ? WHERE nid = 2004", (Object) bisher).execute();
+		}
+	}
+
+	@Test
 	void ohneArtistFehltDj() {
 		Map<String, Object> set = retrieve("2017");
 		assertThat(set).doesNotContainKey("dj");

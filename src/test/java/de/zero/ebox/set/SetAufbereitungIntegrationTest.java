@@ -76,8 +76,22 @@ class SetAufbereitungIntegrationTest {
 
 		assertThat(e.titel()).isEqualTo("ilka sommer b2b nova kestrel - hafenfest");
 		assertThat(e.replacetitle()).isEqualTo("${1004} b2b ${1001} - hafenfest");
-		assertThat(e.artistnids()).containsExactlyInAnyOrder(1001, 1004);
+		assertThat(e.artistnids()).as("Reihenfolge im Titel").containsExactly(1004, 1001);
 		assertThat(e.genres()).containsExactlyInAnyOrder(123, 20, 117);
+	}
+
+	@Test
+	void erwaehnteDjsAusDerTracklisteNicht() {
+		Ergebnis e = aufbereitung.aufbereiten(neu("Nova Kestrel (Podcast) - December Selection (featuring Marlo Venn, Halden Frost)"));
+
+		assertThat(e.artistnids()).containsExactly(1001);
+		assertThat(e.replacetitle()).isEqualTo("${1001} (podcast) - december selection (featuring marlo venn, halden frost)");
+		assertThat(e.titel()).isEqualTo("nova kestrel (podcast) - december selection (featuring marlo venn, halden frost)");
+		assertThat(e.genres()).as("nur Genres des Haupt-DJs").containsExactlyInAnyOrder(123, 20);
+
+		assertThat(aufbereitung.aufbereiten(neu("Nova Kestrel - Hafenfest with Marlo Venn")).artistnids()).containsExactly(1001, 1002);
+		assertThat(aufbereitung.aufbereiten(neu("Deep Selection 12 - Marlo Venn")).artistnids()).as("ohne DJ vorn wie bisher")
+				.containsExactly(1002);
 	}
 
 	@Test

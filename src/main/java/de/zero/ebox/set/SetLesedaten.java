@@ -27,7 +27,7 @@ public record SetLesedaten(int nid, int vid, String typ, int uid, String eigentu
 
 	/**
 	 * @param setErstellt {@code mischungxl_nodes.setcreated}, roh (Werte unter 10000 bedeuten „unbekannt“)
-	 * @param artists Artists aus {@code artistnids}, nach nid sortiert, ohne Dubletten
+	 * @param artists Artists aus {@code artistnids} in gespeicherter Reihenfolge (Haupt-DJ vorn), ohne Dubletten
 	 * @param gemerkt Bookmark des Nutzers
 	 * @param zuletztGehoert letzte Play-Meldung des Nutzers
 	 * @param playsGesamt Plays aller Nutzer, die älter als die Mindestpause sind

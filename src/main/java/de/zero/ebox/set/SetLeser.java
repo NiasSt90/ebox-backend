@@ -29,6 +29,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -113,7 +114,7 @@ public class SetLeser {
 			if (zeile != null) {
 				Integer[] artistnids = zeile.get(MISCHUNGXL_NODES.ARTISTNIDS);
 				List<ArtistKurz> setArtists = artistnids == null ? List.of()
-						: new TreeSet<>(Arrays.stream(artistnids).filter(Objects::nonNull).toList()).stream()
+						: new LinkedHashSet<>(Arrays.stream(artistnids).filter(Objects::nonNull).toList()).stream()
 								.map(nid -> artists.getOrDefault(nid, new ArtistKurz(nid, false, null, null, null, null)))
 								.toList();
 				VoteSammlung v = votes.getOrDefault(b.nid(), VoteSammlung.LEER);

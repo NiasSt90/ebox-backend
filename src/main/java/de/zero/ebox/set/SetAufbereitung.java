@@ -157,8 +157,11 @@ public class SetAufbereitung {
 				}
 			}
 			if (zuordnung.isPresent()) {
-				replacetitle = zuordnung.get().replacetitle();
-				artistnids = zuordnung.get().nids();
+				// mehrere-djs/01: Haupt-DJ vorn, erwähnte DJs (Tracklisten) nur mit Signal
+				DjReihenfolge.Ergebnis geordnet = DjReihenfolge.ordnen(zuordnung.get().replacetitle(), zuordnung.get().nids(),
+						titel(zuordnung.get().nids()));
+				replacetitle = geordnet.replacetitle();
+				artistnids = geordnet.nids();
 				artists.putAll(titel(artistnids));
 			}
 		}
