@@ -24,7 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Artist-Pflege (E6/13, S6b): {@code artist} (lesen) und {@code artistbearbeiten} nur für Admins,
  * {@code artistanlegen} auch für Uploader. Antwort jeweils {@code {nid, name, aliases, country, artisttype,
- * lastfm_artistname, lastfm_nexttry, lastfm_errorcount, djid}}; Fehler wie bei der Set-Pflege.
+ * lastfm_artistname, lastfm_nexttry, lastfm_errorcount, djid, genres: [tid], similar_artists: [{nid, name, match}]}};
+ * Fehler wie bei der Set-Pflege.
  */
 @RestController
 class ArtistPflegeController {
@@ -67,7 +68,7 @@ class ArtistPflegeController {
 
 	/**
 	 * {@code POST js-api/mischungxl/artistbearbeiten?nid=}, Body {@code {name?, aliases?: [], artisttype?: normal|blacklisted,
-	 * country?, lastfm_artistname?, abgleich?: true}}.
+	 * country?, lastfm_artistname?, genres?: [tid], abgleich?: true}}.
 	 */
 	@PostMapping(path = { "/js-api/mischungxl/artistbearbeiten", "/js-api/mischungxl/artistbearbeiten.json" },
 			produces = MediaType.APPLICATION_JSON_VALUE)
@@ -86,9 +87,16 @@ class ArtistPflegeController {
 				aliases.add(a.asString(""));
 			}
 		}
+		List<Integer> genres = null;
+		if (n.has("genres")) {
+			genres = new ArrayList<>();
+			for (JsonNode g : n.path("genres")) {
+				genres.add(g.asInt(0));
+			}
+		}
 		try {
 			boolean gefunden = pflege.bearbeiten(nid, new Aenderung(text(n, "name"), aliases, text(n, "artisttype"),
-					text(n, "country"), text(n, "lastfm_artistname"), n.path("abgleich").asBoolean(false)));
+					text(n, "country"), text(n, "lastfm_artistname"), genres, n.path("abgleich").asBoolean(false)));
 			return gefunden ? antwort(nid) : ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Object[] { null });
 		}
 		catch (UngueltigException e) {

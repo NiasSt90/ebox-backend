@@ -71,6 +71,8 @@ class ArtistPflegeIntegrationTest {
 		dsl.query("UPDATE node SET title = 'tide machine' WHERE nid = 1005").execute();
 		dsl.query("UPDATE node_revisions SET title = 'tide machine' WHERE nid = 1005").execute();
 		dsl.query("UPDATE mischungxl_nodes SET need_update = false").execute();
+		dsl.query("DELETE FROM term_node WHERE nid = 1005").execute();
+		dsl.query("INSERT INTO term_node (nid, vid, tid) VALUES (1005, 1005, 29)").execute();
 	}
 
 	@Test
@@ -110,6 +112,26 @@ class ArtistPflegeIntegrationTest {
 				.value()).isEqualTo(406);
 		assertThat(post("/js-api/mischungxl/artistbearbeiten?nid=999999", admin, "{}").getStatusCode().value()).isEqualTo(404);
 		assertThat(json(get("/js-api/mischungxl/artist?nid=1005", admin)).path("country").asString()).isEqualTo("nl");
+	}
+
+	@Test
+	void genresUndAehnlicheImDialog() {
+		JsonNode nova = json(get("/js-api/mischungxl/artist?nid=1001", admin));
+		assertThat(nova.path("genres").toString()).isEqualTo("[20,123]");
+		assertThat(nova.path("similar_artists").toString()).isEqualTo("[{\"nid\":1004,\"name\":\"ilka sommer\",\"match\":0.81}]");
+
+		JsonNode a = json(post("/js-api/mischungxl/artistbearbeiten?nid=1005", admin, "{\"genres\":[20,17]}"));
+		assertThat(a.path("genres").toString()).isEqualTo("[17,20]");
+		assertThat(a.path("lastfm_nexttry").asInt()).as("Genres geändert: wie Drupal relevant").isZero();
+		assertThat(dsl.resultQuery("SELECT count(*) FROM mischungxl_nodes WHERE need_update AND artistnids && '{1005}'")
+				.fetchOne(0, Integer.class)).as("Sets übernehmen die Genres bei der Neuerkennung").isPositive();
+		assertThat(post("/js-api/mischungxl/artistbearbeiten?nid=1005", admin, "{\"genres\":[144]}").getStatusCode().value())
+				.as("Tag, kein Genre").isEqualTo(406);
+		dsl.query("INSERT INTO term_node (nid, vid, tid) VALUES (1005, 1005, 144)").execute();
+		assertThat(json(post("/js-api/mischungxl/artistbearbeiten?nid=1005", admin, "{\"genres\":[]}")).path("genres").toString())
+				.isEqualTo("[]");
+		assertThat(dsl.resultQuery("SELECT tid FROM term_node WHERE nid = 1005").fetch(0, Integer.class)).as("Tags bleiben")
+				.containsExactly(144);
 	}
 
 	@Test
