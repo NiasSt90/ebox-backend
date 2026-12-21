@@ -134,6 +134,8 @@ public class SetAufbereitung {
 		if (!e.artistErkennungAus()) {
 			// ordneBestehendenArtistZu: verwirft die Artists aus dem Formular, behält aber deren nids, falls nichts passt
 			artists.clear();
+			// Abweichung von Drupal: blacklisted Artists bleiben auch ohne neuen Treffer nicht stehen
+			artistnids.removeAll(blacklisted(artistnids));
 			Optional<Zuordnung> zuordnung = zuordnen(titel);
 			if (zuordnung.isEmpty()) {
 				for (String name : artistNamenAusTitel(titel)) {
@@ -271,6 +273,14 @@ public class SetAufbereitung {
 			}
 		}
 		return nids.isEmpty() ? Optional.empty() : Optional.of(new Zuordnung(r.get(1, String.class), nids));
+	}
+
+	private List<Integer> blacklisted(List<Integer> nids) {
+		if (nids.isEmpty()) {
+			return List.of();
+		}
+		return dsl.resultQuery("SELECT nid FROM mischungxl_artist_nodes WHERE nid = ANY(?) AND artisttype = 'blacklisted'",
+				(Object) nids.toArray(Integer[]::new)).fetch(0, Integer.class);
 	}
 
 	private Map<Integer, String> titel(List<Integer> nids) {

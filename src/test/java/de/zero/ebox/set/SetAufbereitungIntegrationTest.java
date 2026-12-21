@@ -117,6 +117,17 @@ class SetAufbereitungIntegrationTest {
 	}
 
 	@Test
+	void blacklistedArtistsFallenAuchOhneTrefferRaus() {
+		Ergebnis nurBlacklisted = aufbereitung.aufbereiten(
+				new Eingabe("irgendein titel - mix", "", 0, null, List.of(), List.of(1010), false, false));
+		assertThat(nurBlacklisted.artistnids()).as("1010 radio edit ist blacklisted").isEmpty();
+
+		Ergebnis gemischt = aufbereitung.aufbereiten(
+				new Eingabe("irgendein titel - mix", "", 0, null, List.of(), List.of(1003, 1010), false, false));
+		assertThat(gemischt.artistnids()).as("die übrigen bleiben wie bisher").containsExactly(1003);
+	}
+
+	@Test
 	void artistsAusDemFormularBeiAbgeschalteterErkennung() {
 		Ergebnis e = aufbereitung.aufbereiten(new Eingabe("irgendwas", "", 0, LocalDate.of(2024, 5, 1),
 				List.of("marlo venn", " dj nova"), List.of(), true, false));

@@ -60,6 +60,19 @@ class ArtistBereinigungIntegrationTest {
 		assertThat(bereinigung.loeschen(999999)).isFalse();
 	}
 
+	@Test
+	void blacklistedBleibtAuchOhneSets() {
+		transaktion.executeWithoutResult(status -> {
+			status.setRollbackOnly();
+			// 1010 radio edit: blacklisted, hängt nur als ähnlicher an 1009
+			dsl.query("DELETE FROM mischungxl_term_artist_artist WHERE nid_dst = 1010").execute();
+			dsl.query("UPDATE node SET created = 1, changed = 1 WHERE nid = 1010").execute();
+			assertThat(bereinigung.unbenutzte(100)).doesNotContain(1010);
+			dsl.query("UPDATE mischungxl_artist_nodes SET artisttype = 'normal' WHERE nid = 1010").execute();
+			assertThat(bereinigung.unbenutzte(100)).as("gegenprobe").contains(1010);
+		});
+	}
+
 	private static String ressource(String name) {
 		try (InputStream in = ArtistBereinigungIntegrationTest.class
 				.getResourceAsStream("/db/bereinigung/bereinigung-" + name + ".sql")) {

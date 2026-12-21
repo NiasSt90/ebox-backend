@@ -36,7 +36,10 @@ public class ArtistBereinigung {
 		this.storage = storage;
 	}
 
-	/** {@code ArtistDao::get_artist_not_used}, nach nid sortiert. */
+	/**
+	 * {@code ArtistDao::get_artist_not_used}, nach nid sortiert. Abweichung von Drupal: blacklisted Artists bleiben, auch
+	 * ohne Sets – sie verhindern, dass Erkennung oder Abgleich den Namen neu (als normalen Artist) anlegen.
+	 */
 	@Transactional(readOnly = true)
 	public List<Integer> unbenutzte(int limit) {
 		return dsl.resultQuery("""
@@ -52,6 +55,7 @@ public class ArtistBereinigung {
 				               FROM djs_with_sets JOIN mischungxl_term_artist_artist t ON artistnid = t.nid_src) good
 				         ON man.nid = good.artistnid
 				 WHERE good.artistnid IS NULL
+				   AND man.artisttype IS DISTINCT FROM 'blacklisted'
 				   AND n.changed < extract(epoch FROM now())::integer - ?
 				   AND n.created < extract(epoch FROM now())::integer - ?
 				 ORDER BY man.nid
