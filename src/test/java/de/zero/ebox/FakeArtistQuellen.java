@@ -62,6 +62,7 @@ public final class FakeArtistQuellen {
 		server.createContext("/search/artist", this::deezerSuche);
 		server.createContext("/artist/", this::deezerArtist);
 		server.createContext("/images/artist/", ex -> {
+			zaehlen("bild");
 			String pfad = ex.getRequestURI().getPath();
 			boolean ohne = ohneBild.stream().anyMatch(id -> pfad.contains("/abc" + id + "/"));
 			antworten(ex, 200, ohne || leereBilder.contains(pfad.substring(pfad.lastIndexOf('/') + 1)) ? "" : "BILD " + pfad);
@@ -200,7 +201,7 @@ public final class FakeArtistQuellen {
 		leereBilder.add(dateiname);
 	}
 
-	/** Zahl der Anfragen einer Art: suche, artist, related, musicbrainz-suche, musicbrainz-artist. */
+	/** Zahl der Anfragen einer Art: suche, artist, related, bild, musicbrainz-suche, musicbrainz-artist. */
 	public int anfragen(String art) {
 		return anfragen.getOrDefault(art, new AtomicInteger()).get();
 	}

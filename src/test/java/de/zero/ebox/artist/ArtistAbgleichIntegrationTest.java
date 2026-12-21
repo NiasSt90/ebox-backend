@@ -120,6 +120,31 @@ class ArtistAbgleichIntegrationTest {
 	}
 
 	@Test
+	void aehnlicheOhneSetsBekommenIhrBild() throws IOException {
+		QUELLEN.artist("Quarzwerk", 500);
+		QUELLEN.artist("Ganz Neue Crew", 50);
+		QUELLEN.verwandte("Quarzwerk", "Ganz Neue Crew");
+
+		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.ABGEGLICHEN);
+
+		var neu = dsl.resultQuery("""
+				SELECT an.* FROM mischungxl_artist_nodes an JOIN node n ON n.nid = an.nid WHERE n.title = 'ganz neue crew'""")
+				.fetchOneMap();
+		int nid = (Integer) neu.get("nid");
+		assertThat(neu).as("Bild ja, eigener Abgleich bleibt fällig").containsEntry("lastfm_img_local", true)
+				.containsEntry("lastfm_artistname", "Ganz Neue Crew").containsEntry("lastfm_nexttry", 0)
+				.containsEntry("lastfm_artistinfo_timestamp", 0);
+		assertThat(STORAGE.resolve("artistnodes/" + nid + "/1000x1000-000000-80-0-0.jpg")).exists();
+		assertThat(JsonMapper.builder().build().readTree((String) neu.get("lastfm_artistinfo")).path("image")
+				.findValuesAsString("#text")).contains("https://www.dj-junkies.de/artist/" + nid + "/56x56-000000-80-0-0.jpg");
+		int bilderVorher = QUELLEN.anfragen("bild");
+
+		dsl.query("UPDATE mischungxl_artist_nodes SET lastfm_nexttry = 0 WHERE nid = 1006").execute();
+		assertThat(abgleich.abgleichen(1006)).isEqualTo(ArtistAbgleich.Ergebnis.ABGEGLICHEN);
+		assertThat(QUELLEN.anfragen("bild")).as("schon lokal: nicht noch einmal").isEqualTo(bilderVorher);
+	}
+
+	@Test
 	void ohneVerwendbareAehnlicheBleibtDieBisherigeListe() {
 		dsl.query("INSERT INTO mischungxl_term_artist_artist (nid_src, nid_dst, match, last_update) VALUES (1006, 1002, 0.66, 1) ON CONFLICT DO NOTHING").execute();
 		QUELLEN.artist("Quarzwerk", 500);

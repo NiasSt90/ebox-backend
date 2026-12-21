@@ -345,7 +345,10 @@ public class ArtistAbgleich {
 	/**
 	 * {@code LastFmSimilarArtistFetcher}, jetzt aus Deezer {@code related}: Verknüpfungen neu (bleibt keine übrig, bleibt die
 	 * bisherige Liste); fehlende Artists anlegen,
-	 * wenn sie die Regeln der Erkennung erfüllen (Fan-Schwelle, Stoppliste) – das merkt Sets zur Neuerkennung vor.
+	 * wenn sie die Regeln der Erkennung erfüllen (Fan-Schwelle, Stoppliste, Bild) – das merkt Sets zur Neuerkennung vor.
+	 * Ähnliche ohne eigene Sets gleicht Block B nie ab ({@link #faellige}): ohne lokales Bild bekommen sie hier das Bild
+	 * aus der {@code related}-Antwort (Abweichung von Drupal, dort blieben sie ohne Bild); Termin, Genres und ähnliche
+	 * Artists bleiben dem eigenen Abgleich, sobald sie Sets haben.
 	 */
 	private void aehnlicheVerknuepfen(int nid, long deezerId, int jetzt) {
 		List<Deezer.Artist> liste = deezer.verwandte(deezerId);
@@ -363,8 +366,9 @@ public class ArtistAbgleich {
 					quelle.deezerMerken(ziel, aehnlich.id());
 				}
 			}
-			if (ziel != null && ziel != nid) {
-				ziele.putIfAbsent(ziel, 1.0 - rang * 0.05);
+			if (ziel != null && ziel != nid && !ziele.containsKey(ziel)) {
+				bildFuerAehnlichen(ziel, aehnlich);
+				ziele.put(ziel, 1.0 - rang * 0.05);
 			}
 		}
 		if (ziele.isEmpty()) {
@@ -375,6 +379,32 @@ public class ArtistAbgleich {
 		ziele.forEach((ziel, match) -> dsl.query("""
 				INSERT INTO mischungxl_term_artist_artist (nid_src, nid_dst, match, last_update) VALUES (?, ?, ?, ?)
 				ON CONFLICT DO NOTHING""", nid, ziel, match, jetzt).execute());
+	}
+
+	/** Bild für einen ähnlichen Artist ohne Sets und ohne lokales Bild; gestört: ohne Bild weiter. */
+	private void bildFuerAehnlichen(int nid, Deezer.Artist aehnlich) {
+		Record a = dsl.resultQuery("SELECT lastfm_img_local, lastfm_artistinfo FROM mischungxl_artist_nodes WHERE nid = ?", nid)
+				.fetchOne();
+		if (a == null || Boolean.TRUE.equals(a.get("lastfm_img_local", Boolean.class)) || hatSets(nid)) {
+			return;
+		}
+		ObjectNode artistinfo = gespeicherteInfo(a.get("lastfm_artistinfo", String.class));
+		if (artistinfo.path("name").asString("").isBlank()) {
+			artistinfo.put("name", aehnlich.name());
+		}
+		boolean bilderLokal;
+		try {
+			bilderLokal = bilderHolen(nid, artistinfo, aehnlich.roh());
+		}
+		catch (IOException | RuntimeException e) {
+			log.warn("Artist-Abgleich: Bild für ähnlichen Artist nid {} nicht geholt ({})", nid, e.toString());
+			return;
+		}
+		if (bilderLokal) {
+			dsl.query("""
+					UPDATE mischungxl_artist_nodes SET lastfm_artistinfo = ?, lastfm_artistname = ?, lastfm_img_local = true
+					 WHERE nid = ?""", mapper.writeValueAsString(artistinfo), aehnlich.name(), nid).execute();
+		}
 	}
 
 	private boolean hatSets(int nid) {
