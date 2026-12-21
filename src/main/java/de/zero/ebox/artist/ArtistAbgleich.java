@@ -352,15 +352,15 @@ public class ArtistAbgleich {
 	}
 
 	/**
-	 * {@code LastFmSimilarArtistFetcher}, jetzt aus Deezer {@code related}: Verknüpfungen neu; fehlende Artists anlegen,
+	 * {@code LastFmSimilarArtistFetcher}, jetzt aus Deezer {@code related}: Verknüpfungen neu (bleibt keine übrig, bleibt die
+	 * bisherige Liste); fehlende Artists anlegen,
 	 * wenn sie die Regeln der Erkennung erfüllen (Fan-Schwelle, Stoppliste) – das merkt Sets zur Neuerkennung vor.
 	 */
 	private void aehnlicheVerknuepfen(int nid, long deezerId, int jetzt) {
 		List<Deezer.Artist> liste = deezer.verwandte(deezerId);
-		dsl.query("DELETE FROM mischungxl_term_artist_artist WHERE nid_src = ?", nid).execute();
+		Map<Integer, Double> ziele = new LinkedHashMap<>();
 		for (int rang = 0; rang < Math.min(AEHNLICHE, liste.size()); rang++) {
 			Deezer.Artist aehnlich = liste.get(rang);
-			double match = 1.0 - rang * 0.05;
 			List<Integer> vorhanden = anlage.artistsMitName(aehnlich.name());
 			Integer ziel = null;
 			if (vorhanden.size() == 1) {
@@ -372,13 +372,18 @@ public class ArtistAbgleich {
 					quelle.deezerMerken(ziel, aehnlich.id());
 				}
 			}
-			if (ziel == null || ziel == nid) {
-				continue;
+			if (ziel != null && ziel != nid) {
+				ziele.putIfAbsent(ziel, 1.0 - rang * 0.05);
 			}
-			dsl.query("""
-					INSERT INTO mischungxl_term_artist_artist (nid_src, nid_dst, match, last_update) VALUES (?, ?, ?, ?)
-					ON CONFLICT DO NOTHING""", nid, ziel, match, jetzt).execute();
 		}
+		if (ziele.isEmpty()) {
+			// Deezer kennt (bei uns) keine ähnlichen Artists, oft bei kleinen DJs: die bisherige Liste bleibt
+			return;
+		}
+		dsl.query("DELETE FROM mischungxl_term_artist_artist WHERE nid_src = ?", nid).execute();
+		ziele.forEach((ziel, match) -> dsl.query("""
+				INSERT INTO mischungxl_term_artist_artist (nid_src, nid_dst, match, last_update) VALUES (?, ?, ?, ?)
+				ON CONFLICT DO NOTHING""", nid, ziel, match, jetzt).execute());
 	}
 
 	private boolean hatSets(int nid) {

@@ -119,6 +119,21 @@ class ArtistAbgleichIntegrationTest {
 	}
 
 	@Test
+	void ohneVerwendbareAehnlicheBleibtDieBisherigeListe() {
+		dsl.query("INSERT INTO mischungxl_term_artist_artist (nid_src, nid_dst, match, last_update) VALUES (1006, 1002, 0.66, 1) ON CONFLICT DO NOTHING").execute();
+		QUELLEN.artist("Quarzwerk", 500);
+		QUELLEN.artist("Zu Wenig Fans", 3);
+
+		assertThat(abgleich.abgleichen(1006)).as("Deezer ohne related").isEqualTo(ArtistAbgleich.Ergebnis.ABGEGLICHEN);
+		QUELLEN.verwandte("Quarzwerk", "Zu Wenig Fans");
+		dsl.query("UPDATE mischungxl_artist_nodes SET lastfm_nexttry = 0 WHERE nid = 1006").execute();
+		assertThat(abgleich.abgleichen(1006)).as("nur nicht anlegbare").isEqualTo(ArtistAbgleich.Ergebnis.ABGEGLICHEN);
+
+		assertThat(dsl.resultQuery("SELECT nid_dst FROM mischungxl_term_artist_artist WHERE nid_src = 1006").fetch(0, Integer.class))
+				.containsExactly(1002);
+	}
+
+	@Test
 	void gemerkteDeezerIdStattSucheUndBioBleibt() {
 		QUELLEN.artist("Quarzwerk", 500);
 		dsl.query("UPDATE mischungxl_artist_nodes SET lastfm_artistinfo = ? WHERE nid = 1006",
