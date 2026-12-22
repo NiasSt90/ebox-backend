@@ -193,6 +193,25 @@ class RssdlIntegrationTest {
 				.toEntity(String.class).getStatusCode().value()).as("veröffentlichtes Set").isEqualTo(200);
 	}
 
+	@Test
+	void alteImportSetsUnterAdminKontoScanbar() {
+		String rssdl = login("rssdl", "rssdl-passwort");
+		int importSet = json(post(rssdl, "{\"type\":\"mischungxl\",\"mxltype\":\"rss\",\"title\":\"Quarzwerk - Alt\",\"status\":1}"))
+				.path("nid").asInt();
+		int manuell = json(post(rssdl, "{\"type\":\"mischungxl\",\"title\":\"Quarzwerk - Eigenes\",\"status\":1}"))
+				.path("nid").asInt();
+		// wie früher: der Import lief unter dem Admin-Konto
+		dsl.query("UPDATE node SET uid = 1 WHERE nid IN (?, ?)", importSet, manuell).execute();
+
+		assertThat(client.get().uri("/node/{nid}?forcemp3info", importSet).header(HttpHeaders.COOKIE, rssdl).retrieve()
+				.toEntity(String.class).getStatusCode().value()).as("Import-Set des Admins").isEqualTo(200);
+		assertThat(client.get().uri("/node/{nid}?forcemp3info", manuell).header(HttpHeaders.COOKIE, rssdl).retrieve()
+				.toEntity(String.class).getStatusCode().value()).as("manuelles Set des Admins").isEqualTo(403);
+		String nutzer = login("nutzer", "nutzer-passwort");
+		assertThat(client.get().uri("/node/{nid}?forcemp3info", importSet).header(HttpHeaders.COOKIE, nutzer).retrieve()
+				.toEntity(String.class).getStatusCode().value()).as("ohne Uploader-Rolle").isEqualTo(403);
+	}
+
 	private ResponseEntity<String> post(String cookie, String body) {
 		return client.post().uri("/js-api/node.json").header(HttpHeaders.COOKIE, cookie)
 				.contentType(MediaType.APPLICATION_JSON).body(body).retrieve().toEntity(String.class);

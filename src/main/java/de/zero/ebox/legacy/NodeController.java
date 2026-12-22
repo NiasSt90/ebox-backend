@@ -41,7 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
  * ({@code GET node/{nid}?forcemp3info}, eine Drupal-HTML-Seite).
  * <p>
  * Abweichungen (E6-Spec): Anlegen nur als Uploader oder Admin; {@code PUT} übernimmt nur {@code status} statt eines
- * vollen Formular-Speicherns; Lesen unveröffentlichter Sets und der Scan nur für Eigentümer oder Admin. Gespeichert
+ * vollen Formular-Speicherns; Lesen unveröffentlichter Sets und der Scan nur für Eigentümer oder Admin (Scan von Import-Sets: jeder Uploader). Gespeichert
  * wird nie mit Löschen der Dateien.
  */
 @RestController
@@ -156,7 +156,7 @@ class NodeController {
 		if (node.isEmpty()) {
 			return ResponseEntity.status(HttpStatus.NOT_FOUND).body(html("Seite nicht gefunden"));
 		}
-		if (!eigentuemerOderAdmin(nutzer, nid)) {
+		if (!eigentuemerOderAdmin(nutzer, nid) && !uploaderBeiImportSet(nutzer, node.get())) {
 			return ResponseEntity.status(HttpStatus.FORBIDDEN).body(html("Zugriff verweigert"));
 		}
 		boolean ohneTracks = node.get().get("trackinfo") instanceof List<?> tracks && tracks.isEmpty();
@@ -170,6 +170,16 @@ class NodeController {
 
 	private static boolean darfAnlegen(AktuellerNutzer nutzer) {
 		return nutzer.rollen().contains(Rolle.UPLOADER) || nutzer.rollen().contains(Rolle.ADMIN);
+	}
+
+	/**
+	 * Import-Sets (mxltype eines Importers) darf jeder Uploader scannen, egal wem sie gehören: rssdl ruft den Scan für
+	 * alle bekannten Einträge auf, auch für alte, die der Import noch unter dem Admin-Konto angelegt hat. Sets echter
+	 * Nutzer (manuelle Uploads) bleiben Eigentümer und Admins vorbehalten.
+	 */
+	private static boolean uploaderBeiImportSet(AktuellerNutzer nutzer, Map<String, @Nullable Object> node) {
+		return nutzer.rollen().contains(Rolle.UPLOADER) && node.get("mxltype") instanceof String typ
+				&& IMPORT_TYPEN.contains(typ);
 	}
 
 	private boolean eigentuemerOderAdmin(AktuellerNutzer nutzer, int nid) {
