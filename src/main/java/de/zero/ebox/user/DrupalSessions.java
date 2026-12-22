@@ -61,6 +61,26 @@ public class DrupalSessions {
 		return sid;
 	}
 
+	/** Unix-Zeit, ab der eine Session noch gilt: Zeile nicht älter als die Laufzeit des Cookies. */
+	public static int aeltesterGueltigerZeitstempel() {
+		return (int) (System.currentTimeMillis() / 1000 - COOKIE_LAUFZEIT.toSeconds());
+	}
+
+	/**
+	 * Löscht abgelaufene Sessions und deren Rollen (E7/06). Bis E7 hätte das Drupals {@code sess_gc} tun sollen, das
+	 * unter Debian ({@code session.gc_probability = 0}) aber nie lief.
+	 *
+	 * @return Anzahl gelöschter Session-Zeilen
+	 */
+	@Transactional
+	public int abgelaufeneLoeschen() {
+		int geloescht = dsl.deleteFrom(SESSIONS).where(SESSIONS.TIMESTAMP.lt(aeltesterGueltigerZeitstempel())).execute();
+		dsl.query("DELETE FROM ebox.session_rollen r WHERE angelegt < now() - make_interval(secs => ?)"
+				+ " OR NOT EXISTS (SELECT 1 FROM public.sessions s WHERE s.sid = r.sid)", COOKIE_LAUFZEIT.toSeconds())
+				.execute();
+		return geloescht;
+	}
+
 	/** Cookie wie PHP es für die Drupal-Session setzt, zusätzlich {@code HttpOnly} und bei https {@code Secure}. */
 	public ResponseCookie cookie(String sid) {
 		ResponseCookie.ResponseCookieBuilder cookie = ResponseCookie.from(drupal.effektiverSessionCookieName(), sid)

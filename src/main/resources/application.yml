@@ -82,6 +82,10 @@ ebox:
       # alte Importer-Konten (Sets mit mxltype Unknown); rssdl-Sets erkennt er an mxltype rss
       # alte Importer (85, 171) und das rss-Konto seit der Migration (184); alte rss-Importe von uid 1 über mxltype
       import-konten: ${EBOX_JOBS_CLEANUP_IMPORT_KONTEN:85,171,184}
+    sessions:
+      # Abgelaufene Legacy-Sessions (älter als die Cookie-Laufzeit, 30 Tage) löschen, stündlich (E7/06).
+      enabled: ${EBOX_JOBS_SESSIONS_ENABLED:true}
+      cron: ${EBOX_JOBS_SESSIONS_CRON:0 20 * * * *}
 
 logging:
   level:

@@ -42,6 +42,9 @@ class NutzerErkennungIntegrationTest {
 	@Autowired
 	DSLContext dsl;
 
+	@Autowired
+	DrupalSessions sessions;
+
 	@LocalServerPort
 	int port;
 
@@ -98,6 +101,24 @@ class NutzerErkennungIntegrationTest {
 			// wie Drupal: bei gültiger Session wird der Token gar nicht geprüft
 			assertNutzer(whoami("gibtsnicht", "sid-nutzer-1"), 2, "nutzer", Anmeldeweg.SESSION, Rolle.NUTZER);
 		});
+	}
+
+	@Test
+	void abgelaufeneSessionGiltNichtUndWirdGeloescht() {
+		int jetzt = (int) (System.currentTimeMillis() / 1000);
+		int abgelaufen = jetzt - (int) DrupalSessions.COOKIE_LAUFZEIT.toSeconds() - 60;
+		mitSession("sid-alt", 2, abgelaufen, () -> {
+			assertThat(whoami(null, "sid-alt").anmeldeweg()).isEqualTo(Anmeldeweg.ANONYM);
+			assertNutzer(whoami("devtokenmadmin", "sid-alt"), 4, "madmin", Anmeldeweg.TOKEN, Rolle.ADMIN, Rolle.NUTZER);
+		});
+		mitSession("sid-fast-30-tage", 2, abgelaufen + 120, () ->
+				assertNutzer(whoami(null, "sid-fast-30-tage"), 2, "nutzer", Anmeldeweg.SESSION, Rolle.NUTZER));
+
+		mitSession("sid-weg", 2, abgelaufen, () -> mitSession("sid-bleibt", 2, () -> {
+			assertThat(sessions.abgelaufeneLoeschen()).isGreaterThanOrEqualTo(1);
+			assertThat(dsl.fetchExists(SESSIONS, SESSIONS.SID.eq("sid-weg"))).isFalse();
+			assertThat(dsl.fetchExists(SESSIONS, SESSIONS.SID.eq("sid-bleibt"))).isTrue();
+		}));
 	}
 
 	@Test
@@ -173,8 +194,12 @@ class NutzerErkennungIntegrationTest {
 	}
 
 	private void mitSession(String sid, int uid, Runnable test) {
+		mitSession(sid, uid, (int) (System.currentTimeMillis() / 1000), test);
+	}
+
+	private void mitSession(String sid, int uid, int zeitstempel, Runnable test) {
 		dsl.insertInto(SESSIONS).set(SESSIONS.UID, uid).set(SESSIONS.SID, sid)
-				.set(SESSIONS.HOSTNAME, "127.0.0.1").set(SESSIONS.TIMESTAMP, 1793473200).execute();
+				.set(SESSIONS.HOSTNAME, "127.0.0.1").set(SESSIONS.TIMESTAMP, zeitstempel).execute();
 		try {
 			test.run();
 		}

@@ -71,6 +71,8 @@ public class NutzerErkennung {
 				.from(SESSIONS)
 				.join(USERS).on(USERS.UID.eq(SESSIONS.UID))
 				.where(SESSIONS.SID.eq(sessionId))
+				// abgelaufen wie das Cookie (E7/06); Drupals sess_gc lief nie (session.gc_probability 0 unter Debian)
+				.and(SESSIONS.TIMESTAMP.ge(DrupalSessions.aeltesterGueltigerZeitstempel()))
 				.and(USERS.UID.gt(0))
 				.and(USERS.STATUS.eq((short) 1))
 				.fetchOptional()
