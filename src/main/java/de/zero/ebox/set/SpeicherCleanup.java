@@ -20,7 +20,10 @@ import de.zero.ebox.media.Storage.Bereich;
  * keine gute Vote, kein gut bewerteter Artist) deaktiviert und ihre Dateien gelöscht – wie Drupals
  * {@code cleanupNodesIfDiskspaceLow}, aber:
  * <ul>
- * <li>gemessen wird über die Datenbank (Summe der Dateigrößen aller Track-Zeilen) statt {@code drivestats.ini};</li>
+ * <li>gemessen wird über die Datenbank (Summe der Dateigrößen der Tracks aktiver Sets) statt {@code drivestats.ini};
+ * deaktivierte Sets zählen nicht: Drupals Cleanup hat ihre Dateien gelöscht, die Track-Zeilen aber stehen lassen (live
+ * 12/2026: alle Zeilen 9551 GB, aktive 5674 GB bei 5,7 TB belegt). Von Hand deaktivierte Sets behalten ihre Dateien,
+ * zählen aber ebenfalls nicht;</li>
  * <li>Import-Sets erkennt er an Herkunft, {@code mxltype} oder Importer-Konto statt nur an uid 85/171; hochgeladene
  * Sets nie;</li>
  * <li>die Track-Zeilen gehen mit den Dateien (deaktivierte Sets behalten sonst ihre Dateien, E6-Spec);</li>
@@ -64,8 +67,16 @@ public class SpeicherCleanup {
 	/** Belegter Speicher in GB (gerundet wie Drupal). */
 	@Transactional(readOnly = true)
 	public long belegtGb() {
-		Long bytes = dsl.resultQuery("SELECT coalesce(sum(filesize::bigint), 0) FROM mischungxl_nodes_tracks").fetchOne(0, Long.class);
-		return Math.round((bytes == null ? 0 : bytes) / (double) GB);
+		return Math.round(belegtBytes() / (double) GB);
+	}
+
+	/** Summe der Dateigrößen der Tracks aktiver Sets. */
+	@Transactional(readOnly = true)
+	long belegtBytes() {
+		Long bytes = dsl.resultQuery("""
+				SELECT coalesce(sum(t.filesize::bigint), 0)
+				  FROM mischungxl_nodes_tracks t JOIN node n ON n.nid = t.nid AND n.status = 1""").fetchOne(0, Long.class);
+		return bytes == null ? 0 : bytes;
 	}
 
 	/** Grenze in GB: Konfiguration, sonst Drupal-Variable {@code mischungxl_maxspace} (Default 2000). */

@@ -66,6 +66,20 @@ class SpeicherCleanupIntegrationTest {
 	}
 
 	@Test
+	void deaktivierteSetsZaehlenNicht() {
+		long vorher = cleanup.belegtBytes();
+		Long einSet = dsl.resultQuery("SELECT sum(filesize::bigint) FROM mischungxl_nodes_tracks WHERE nid = 2003").fetchOne(0, Long.class);
+		assertThat(einSet).isPositive();
+		dsl.query("UPDATE node SET status = 0 WHERE nid = 2003").execute();
+		try {
+			assertThat(cleanup.belegtBytes()).as("Track-Zeilen bleiben, die Dateien nicht").isEqualTo(vorher - einSet);
+		}
+		finally {
+			dsl.query("UPDATE node SET status = 1 WHERE nid = 2003").execute();
+		}
+	}
+
+	@Test
 	void bereinigtUeberDerGrenze() throws IOException {
 		assertThat(cleanup.belegtGb()).as("Seed: realistische Dateigrößen, zusammen etwa 2 GB").isGreaterThan(1);
 
